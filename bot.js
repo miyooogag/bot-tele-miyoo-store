@@ -92,8 +92,17 @@ const MAX_FALLBACK = [
   'Jangan senyum-senyum sendiri dong, ketahuan loh.',
 ];
 async function askMax(text) {
-  const key = process.env.AI_API_KEY || process.env.OPENAI_API_KEY;
+  const key = process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY;
   if (!key) return MAX_FALLBACK[Math.floor(Math.random() * MAX_FALLBACK.length)];
+  // Gemini (kunci gratis dari Google AI Studio, diawali AIza) — dipakai dulu kalau kuncinya Gemini
+  if (key.startsWith('AIza')) {
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: MAX_SYSTEM + '\n\nPengguna: ' + text }] }] }) });
+      const data = await res.json();
+      const out = data.candidates?.[0]?.content?.parts?.map((p) => p.text).join('').trim();
+      if (out) return out;
+    } catch (e) {}
+  }
   try {
     const res = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
