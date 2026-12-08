@@ -236,13 +236,183 @@ bot.command('unduh', async (ctx) => {
   const vid = (link.match(/(?:v=|youtu\.be\/|shorts\/)([A-Za-z0-9_-]{11})/) || [])[1] || '';
   return replyMenu(ctx, `Belum bisa unduh audio ini langsung dari bot, karena YouTube memblokir unduh langsung.\n\n🎵 Convert ke MP3 di sini, pakai link videomu:\n${vid ? `• https://ytmp3.cc/en/convert?url=https://www.youtube.com/watch?v=${vid}\n• https://www.y2mate.com/youtube/${vid}\n• https://en.savefrom.net/1-youtube-video-downloader/?url=https://www.youtube.com/watch?v=${vid}` : link}\n\nBuka salah satu link itu, pilih MP3, lalu unduh audionya.`);
 });
+// ===== ANIME BROWSER — AniList (utama) + Jikan (cadangan) =====
+// Watchmode hanya dipakai kalau WATCHMODE_API_KEY diisi di Railway Variables.
+// Tanpa kunci itu, tombol Tonton menampilkan link resmi pencarian legal
+// (AniList, MyAnimeList, YouTube, Crunchyroll/Netflix search) — bukan link
+// streaming palsu, dan bot tidak mengklaim anime tersedia di suatu platform.
+const animeCache = new Map();
+const ANIME_FIELDS = `id title { romaji english native } coverImage { large } bannerImage averageScore startDate { year } genres episodes studios { nodes { name } } status description siteUrl`;
+async function anilistQuery(query, variables) {
+  const res = await fetch('https://graphql.anilist.co', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ query, variables }), signal: AbortSignal.timeout(12000) });
+  if (!res.ok) throw new Error('AniList ' + res.status);
+  const data = await res.json();
+  if (data.errors) throw new Error(data.errors[0]?.message || 'AniList error');
+  return data.data;
+}
+async function cariAnimeAnilist(kata, halaman = 1) {
+  const d = await anilistQuery(`query ($s: String, $p: Int) { Page(page: $p, perPage: 5) { media(search: $s, type: ANIME, sort: SEARCH_MATCH) { ${ANIME_FIELDS} } } }`, { s: kata, p: halaman });
+  return d.Page.media;
+}
+async function daftarAnimeAnilist(sort, halaman = 1, genre = null) {
+  const d = await anilistQuery(`query ($p: Int, $sort: [MediaSort], $g: String) { Page(page: $p, perPage: 5) { media(type: ANIME, sort: $sort, genre: $g) { ${ANIME_FIELDS} } } }`, { p: halaman, sort: [sort], g: genre });
+  return d.Page.media;
+}
+async function detailAnimeAnilist(id) {
+  const d = await anilistQuery(`query ($id: Int) { Media(id: $id, type: ANIME) { ${ANIME_FIELDS} characters(perPage: 6, sort: ROLE) { edges { role node { name { full } image { medium } } } } recommendations(perPage: 5, sort: RATING_DESC) { nodes { mediaRecommendation { ${ANIME_FIELDS} } } } } }`, { id });
+  return d.Media;
+}
+async function cariAnimeJikan(kata) {
+  const res = await fetch(`https://api.jikan.moe/v4/anime?q=${encodeURIComponent(kata)}&limit=5`, { signal: AbortSignal.timeout(12000) });
+  if (!res.ok) return [];
+  const d = await res.json();
+  return (d.data || []).map((a) => ({ id: a.mal_id, title: { romaji: a.title, english: a.title_english, native: a.title_japanese }, coverImage: { large: a.images?.jpg?.large_image_url }, averageScore: a.score ? Math.round(a.score * 10) : null, startDate: { year: a.year }, genres: (a.genres || []).map((g) => g.name), episodes: a.episodes, studios: { nodes: (a.studios || []).map((s) => ({ name: s.name })) }, status: a.status, description: a.synopsis, siteUrl: a.url, _jikan: true }));
+}
+const judulAnime = (m) => m.title?.english || m.title?.romaji || m.title?.native || 'Tanpa judul';
+const sinopsisBersih = (m) => (m.description || 'Sinopsis tidak tersedia.').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').slice(0, 900);
+function animeKeyboard(daftar, halaman, mode, kata = '') {
+  const rows = daftar.map((m) => [{ text: `🎬 ${judulAnime(m)} (${m.startDate?.year || '?'}) ⭐${m.averageScore ? (m.averageScore / 10).toFixed(1) : '-'}`, callback_data: `anime_detail:${m.id}` }]);
+  const nav = [];
+  if (halaman > 1) nav.push({ text: '⬅️ Sebelumnya', callback_data: `anime_page:${mode}:${halaman - 1}:${encodeURIComponent(kata)}` });
+  nav.push({ text: '➡️ Berikutnya', callback_data: `anime_page:${mode}:${halaman + 1}:${encodeURIComponent(kata)}` });
+  rows.push(nav);
+  rows.push([{ text: '🎬 Menu Anime', callback_data: 'anime_menu' }, { text: '🏠 Menu Utama', callback_data: 'anime_home' }]);
+  return { inline_keyboard: rows };
+}
+async function kirimDaftarAnime(ctx, daftar, judul, halaman, mode, kata = '') {
+  if (!daftar.length) { await replyMenu(ctx, `😕 Tidak ketemu anime untuk "${kata || judul}".\nCoba judul lain, contoh:\n/anime One Piece`); return; }
+  const teks = `🎬 ${judul}\n\n` + daftar.map((m, i) => `${i + 1}. ${judulAnime(m)} (${m.startDate?.year || '?'})\n   ⭐ ${m.averageScore ? (m.averageScore / 10).toFixed(1) : '-'} • 📺 ${m.episodes || '?'} eps • ${m.status || '-'}\n   🎭 ${(m.genres || []).slice(0, 3).join(', ') || '-'}`).join('\n\n');
+  const pertama = daftar[0];
+  try {
+    if (pertama.coverImage?.large) await ctx.replyWithPhoto({ url: pertama.coverImage.large }, { caption: teks, reply_markup: animeKeyboard(daftar, halaman, mode, kata) });
+    else await ctx.reply(teks, { reply_markup: animeKeyboard(daftar, halaman, mode, kata) });
+  } catch (e) { await ctx.reply(teks, { reply_markup: animeKeyboard(daftar, halaman, mode, kata) }); }
+}
+async function kirimDetailAnime(ctx, id, edit = false) {
+  let m = null;
+  try { m = await detailAnimeAnilist(Number(id)); } catch (e) {
+    // Fallback Jikan (detail by MAL id tidak sama dengan AniList id, jadi cari ulang tidak bisa di sini)
+    await replyMenu(ctx, 'Maaf, detail anime ini gagal dimuat dari AniList. Coba lagi nanti ya.');
+    return;
+  }
+  if (!m) { await replyMenu(ctx, 'Anime tidak ditemukan.'); return; }
+  const teks = `🎬 ${judulAnime(m)}\n${m.title?.native ? `(${m.title.native})\n` : ''}\n⭐ Rating: ${m.averageScore ? (m.averageScore / 10).toFixed(1) + ' / 10' : '-'}\n📅 Tahun: ${m.startDate?.year || '-'}\n🎭 Genre: ${(m.genres || []).join(', ') || '-'}\n📺 Episode: ${m.episodes || '-'}\n🏢 Studio: ${(m.studios?.nodes || []).map((s) => s.name).join(', ') || '-'}\n📌 Status: ${m.status || '-'}\n\n📖 SINOPSIS\n${sinopsisBersih(m)}`;
+  const kb = { inline_keyboard: [
+    [{ text: '▶️ Tonton Anime', callback_data: `anime_watch:${m.id}` }, { text: '🔗 Halaman Anime', url: m.siteUrl }],
+    [{ text: '🎭 Karakter', callback_data: `anime_chars:${m.id}` }, { text: '❤️ Anime Serupa', callback_data: `anime_rec:${m.id}` }],
+    [{ text: '↩️ Kembali', callback_data: 'anime_menu' }],
+  ] };
+  try {
+    if (m.coverImage?.large) await ctx.replyWithPhoto({ url: m.coverImage.large }, { caption: teks.slice(0, 1024), reply_markup: kb });
+    else await ctx.reply(teks, { reply_markup: kb });
+  } catch (e) { await ctx.reply(teks, { reply_markup: kb }); }
+}
+function animeMenuKeyboard() {
+  return { inline_keyboard: [
+    [{ text: '🔎 Cari Anime', callback_data: 'anime_cari' }, { text: '🔥 Anime Populer', callback_data: 'anime_list:POPULARITY_DESC:1:' }],
+    [{ text: '⭐ Rating Tertinggi', callback_data: 'anime_list:SCORE_DESC:1:' }, { text: '🆕 Anime Terbaru', callback_data: 'anime_list:START_DATE_DESC:1:' }],
+    [{ text: '📅 Anime Upcoming', callback_data: 'anime_list:START_DATE:1:' }, { text: '🎭 Jelajahi Genre', callback_data: 'anime_genre' }],
+    [{ text: '🎲 Anime Random', callback_data: 'anime_random' }, { text: '❤️ Rekomendasi Anime', callback_data: 'anime_list:SCORE_DESC:1:' }],
+    [{ text: '🏠 Menu Utama', callback_data: 'anime_home' }],
+  ] };
+}
+async function kirimMenuAnime(ctx) {
+  await ctx.reply('🎬 MAX ANIME CENTER\n\nSelamat datang di pusat anime MAX BOT!\n\nPilih menunya:', { reply_markup: animeMenuKeyboard() });
+}
 bot.command('anime', async (ctx) => {
-  const judul = ctx.message.text.split(' ').slice(1).join(' ');
-  if (!judul) return replyMenu(ctx, 'Tulis judul animenya, contoh:\n/anime One Piece');
+  const judul = ctx.message.text.split(' ').slice(1).join(' ').trim();
+  if (!judul) return kirimMenuAnime(ctx);
+  await ctx.reply(`🔎 Sedang mencari anime "${judul}"...`);
+  try {
+    const daftar = await cariAnimeAnilist(judul, 1);
+    return kirimDaftarAnime(ctx, daftar, `Hasil cari: ${judul}`, 1, 'search', judul);
+  } catch (e) {
+    const daftar = await cariAnimeJikan(judul);
+    if (daftar.length) return kirimDaftarAnime(ctx, daftar, `Hasil cari: ${judul} (via Jikan)`, 1, 'search', judul);
+    return replyMenu(ctx, `😕 Tidak ketemu anime "${judul}". Coba judul lain ya.`);
+  }
+});
+bot.action('anime_menu', async (ctx) => { await ctx.answerCbQuery(); await kirimMenuAnime(ctx); });
+bot.action('anime_home', async (ctx) => { await ctx.answerCbQuery(); await replyMenu(ctx, MENU_TEXT); });
+bot.action('anime_cari', async (ctx) => { await ctx.answerCbQuery(); await ctx.reply('Tulis judul animenya, contoh:\n/anime One Piece\n/anime Jujutsu Kaisen'); });
+bot.action('anime_genre', async (ctx) => {
+  await ctx.answerCbQuery();
+  const genres = ['Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Horror', 'Romance', 'Sci-Fi', 'Slice of Life', 'Sports', 'Mystery', 'Thriller'];
+  await ctx.reply('🎭 Pilih genre:', { reply_markup: { inline_keyboard: genres.map((g) => [{ text: g, callback_data: `anime_genre:${g}` }]) } });
+});
+bot.action(/^anime_genre:(.+)$/, async (ctx) => {
+  const genre = decodeURIComponent(ctx.match[1]);
+  await ctx.answerCbQuery('Mencari ' + genre + '...');
+  try { const daftar = await daftarAnimeAnilist('POPULARITY_DESC', 1, genre); return kirimDaftarAnime(ctx, daftar, `Genre: ${genre}`, 1, 'genre', genre); } catch (e) { return replyMenu(ctx, 'Gagal memuat genre ini, coba lagi ya.'); }
+});
+bot.action(/^anime_list:([^:]+):(\d+):(.*)$/, async (ctx) => {
+  const sort = ctx.match[1]; const halaman = Number(ctx.match[2]);
+  await ctx.answerCbQuery();
+  const label = { POPULARITY_DESC: 'Anime Populer', SCORE_DESC: 'Anime Rating Tertinggi', START_DATE_DESC: 'Anime Terbaru', START_DATE: 'Anime Upcoming' }[sort] || 'Anime';
+  try { const daftar = await daftarAnimeAnilist(sort, halaman); return kirimDaftarAnime(ctx, daftar, label, halaman, 'list:' + sort, ''); } catch (e) { return replyMenu(ctx, 'Gagal memuat daftar anime, coba lagi ya.'); }
+});
+bot.action(/^anime_page:([^:]+):(\d+):(.*)$/, async (ctx) => {
+  const mode = ctx.match[1]; const halaman = Number(ctx.match[2]); const kata = decodeURIComponent(ctx.match[3] || '');
+  await ctx.answerCbQuery();
+  try {
+    if (mode === 'search') { const daftar = await cariAnimeAnilist(kata, halaman); return kirimDaftarAnime(ctx, daftar, `Hasil cari: ${kata}`, halaman, 'search', kata); }
+    if (mode === 'genre') { const daftar = await daftarAnimeAnilist('POPULARITY_DESC', halaman, kata); return kirimDaftarAnime(ctx, daftar, `Genre: ${kata}`, halaman, 'genre', kata); }
+    if (mode.startsWith('list:')) { const daftar = await daftarAnimeAnilist(mode.slice(5), halaman); return kirimDaftarAnime(ctx, daftar, 'Anime', halaman, mode, ''); }
+  } catch (e) { return replyMenu(ctx, 'Gagal memuat halaman ini, coba lagi ya.'); }
+});
+bot.action(/^anime_detail:(\d+)$/, async (ctx) => { await ctx.answerCbQuery(); await kirimDetailAnime(ctx, ctx.match[1]); });
+bot.action('anime_random', async (ctx) => {
+  await ctx.answerCbQuery('Mengacak anime...');
+  try {
+    const res = await fetch('https://api.jikan.moe/v4/random/anime', { signal: AbortSignal.timeout(12000) });
+    const d = await res.json();
+    const a = d.data;
+    if (!a) throw new Error('no random');
+    await ctx.replyWithPhoto({ url: a.images.jpg.large_image_url }, { caption: `🎲 Anime Random\n\n🎬 ${a.title}\n⭐ ${a.score || '-'} • 📺 ${a.episodes || '?'} eps\n🎭 ${(a.genres || []).map((g) => g.name).join(', ')}\n\n${(a.synopsis || '').slice(0, 500)}`, reply_markup: { inline_keyboard: [[{ text: '🔗 Halaman Anime', url: a.url }], [{ text: '🎲 Acak Lagi', callback_data: 'anime_random' }, { text: '🎬 Menu Anime', callback_data: 'anime_menu' }]] } });
+  } catch (e) { return replyMenu(ctx, 'Gagal mengambil anime random, coba lagi ya.'); }
+});
+bot.action(/^anime_chars:(\d+)$/, async (ctx) => {
+  await ctx.answerCbQuery();
+  try {
+    const m = await detailAnimeAnilist(Number(ctx.match[1]));
+    const chars = (m.characters?.edges || []).map((e) => `• ${e.node.name.full} (${e.role})`).join('\n') || 'Karakter tidak tersedia.';
+    await ctx.reply(`🎭 Karakter — ${judulAnime(m)}\n\n${chars}`);
+  } catch (e) { await replyMenu(ctx, 'Gagal memuat karakter, coba lagi ya.'); }
+});
+bot.action(/^anime_rec:(\d+)$/, async (ctx) => {
+  await ctx.answerCbQuery();
+  try {
+    const m = await detailAnimeAnilist(Number(ctx.match[1]));
+    const rec = (m.recommendations?.nodes || []).map((n) => n.mediaRecommendation).filter(Boolean);
+    if (!rec.length) return replyMenu(ctx, 'Belum ada rekomendasi untuk anime ini.');
+    return kirimDaftarAnime(ctx, rec, `❤️ Anime Serupa — ${judulAnime(m)}`, 1, 'search', judulAnime(m));
+  } catch (e) { await replyMenu(ctx, 'Gagal memuat rekomendasi, coba lagi ya.'); }
+});
+bot.action(/^anime_watch:(\d+)$/, async (ctx) => {
+  await ctx.answerCbQuery();
+  let m = null;
+  try { m = await detailAnimeAnilist(Number(ctx.match[1])); } catch (e) {}
+  const judul = m ? judulAnime(m) : 'anime ini';
   const q = encodeURIComponent(judul);
-  const vid = await findYoutubeVideo(judul + ' episode full Muse Asia');
-  if (vid) return replyMenu(ctx, `🎬 Anime: ${judul}\n\n▶️ Tonton langsung videonya di sini (gratis):\nhttps://www.youtube.com/watch?v=${vid}\n\nTrailer:\nhttps://www.youtube.com/results?search_query=${q}+trailer\n\nInfo: https://myanimelist.net/anime.php?q=${q}`);
-  return replyMenu(ctx, `🎬 Anime: ${judul}\n\n▶️ Tonton langsung videonya di sini (gratis):\nhttps://www.youtube.com/results?search_query=${q}+episode+full+Muse+Asia\n\nTrailer:\nhttps://www.youtube.com/results?search_query=${q}+trailer\n\nInfo: https://myanimelist.net/anime.php?q=${q}`);
+  // Watchmode hanya kalau kunci API tersedia
+  if (process.env.WATCHMODE_API_KEY) {
+    try {
+      const s = await fetch(`https://api.watchmode.com/v1/search/?apiKey=${process.env.WATCHMODE_API_KEY}&search_field=name&search_value=${q}`, { signal: AbortSignal.timeout(12000) });
+      const sd = await s.json();
+      const hit = (sd.title_results || [])[0];
+      if (hit) {
+        const src = await fetch(`https://api.watchmode.com/v1/title/${hit.id}/sources/?apiKey=${process.env.WATCHMODE_API_KEY}&regions=ID`, { signal: AbortSignal.timeout(12000) });
+        const sources = await src.json();
+        const idSources = (sources || []).filter((x) => x.region === 'ID');
+        if (idSources.length) {
+          const teks = `▶️ TEMPAT MENONTON\n\nAnime: ${judul}\nWilayah: Indonesia (ID)\n\n` + idSources.slice(0, 8).map((x, i) => `${i + 1}. ${x.name} — ${x.type} (${x.format || ''})`).join('\n');
+          const kb = { inline_keyboard: idSources.slice(0, 8).map((x) => [{ text: `▶️ ${x.name}`, url: x.web_url }]) };
+          return ctx.reply(teks, { reply_markup: kb });
+        }
+      }
+    } catch (e) {}
+  }
+  await ctx.reply(`▶️ TEMPAT MENONTON\n\nAnime: ${judul}\n\nLink streaming resmi belum terverifikasi untuk wilayah Indonesia. Cek langsung di layanan legal ini:\n\n🔗 AniList: ${m?.siteUrl || 'https://anilist.co/search/anime?search=' + q}\n🔗 MyAnimeList: https://myanimelist.net/anime.php?q=${q}\n▶️ YouTube (Muse Asia / trailer): https://www.youtube.com/results?search_query=${q}+episode+full+Muse+Asia\n▶️ Crunchyroll: https://www.crunchyroll.com/search?q=${q}\n▶️ Netflix: https://www.netflix.com/search?q=${q}\n\nBot tidak membuat link streaming palsu dan tidak mengarahkan ke situs bajakan.`);
 });
 bot.command('jodoh', (ctx) => {
   const names = ctx.message.text.split(' ').slice(1);
@@ -418,7 +588,7 @@ bot.hears('Bayar', (ctx) => replyMenu(ctx, `💳 Cara Bayar\n\nHubungi Owner di 
 bot.hears('💬 CS', (ctx) => { csState.set(ctx.from.id, true); return replyMenu(ctx, `💬 Customer Service\n\nTulis keluhan atau pertanyaanmu dalam format ini:\n\nNama: (namamu)\nKode pesanan: (kalau ada, kalau tidak ada tulis -)\nPesan: (keluhan / pertanyaanmu)\n\nContoh:\nNama: Farel\nKode pesanan: -\nPesan: Kak, cara bayarnya gimana ya?\n\nTulis pesanmu di chat ini, nanti langsung diteruskan ke Owner.`); });
 bot.hears('CS', (ctx) => { csState.set(ctx.from.id, true); return replyMenu(ctx, `💬 Customer Service\n\nTulis keluhan atau pertanyaanmu dalam format ini:\n\nNama: (namamu)\nKode pesanan: (kalau ada, kalau tidak ada tulis -)\nPesan: (keluhan / pertanyaanmu)\n\nTulis pesanmu di chat ini, nanti langsung diteruskan ke Owner.`); });
 bot.hears('🎵 Lagu', (ctx) => replyMenu(ctx, 'Tulis judul lagunya, contoh:\n/lagu bunga maaf'));
-bot.hears('🎬 Anime', (ctx) => replyMenu(ctx, 'Tulis judul animenya, contoh:\n/anime One Piece'));
+bot.hears('🎬 Anime', (ctx) => kirimMenuAnime(ctx));
 
 // Alur beli lewat chat (nama -> email -> WhatsApp)
 bot.on('text', async (ctx, next) => {
