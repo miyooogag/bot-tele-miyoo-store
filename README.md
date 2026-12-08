@@ -44,3 +44,8 @@ Perintah:
 npm install
 npm start
 ```
+
+## AI Max (tanpa API key)
+- `/max <pesan>` — ngobrol sama Max. Kalau `AI_API_KEY` diisi, pakai Gemini/OpenAI; kalau tidak ada, pakai AI gratis Pollinations (text.pollinations.ai) tanpa kunci.
+
+
