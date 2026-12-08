@@ -117,7 +117,7 @@ const MAX_FALLBACK = [
 ];
 async function askMax(text) {
   const key = process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY;
-  if (!key) return MAX_FALLBACK[Math.floor(Math.random() * MAX_FALLBACK.length)];
+  if (key) {
   // Gemini (kunci gratis dari Google AI Studio, diawali AIza) — dipakai dulu kalau kuncinya Gemini
   if (key.startsWith('AIza')) {
     try {
@@ -133,8 +133,16 @@ async function askMax(text) {
       body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'system', content: MAX_SYSTEM }, { role: 'user', content: text }], max_tokens: 200 }),
     });
     const data = await res.json();
-    return data.choices?.[0]?.message?.content?.trim() || MAX_FALLBACK[0];
-  } catch (e) { return MAX_FALLBACK[0]; }
+    if (data.choices?.[0]?.message?.content?.trim()) return data.choices[0].message.content.trim();
+  } catch (e) {}
+  }
+  // AI gratis tanpa kunci (Pollinations) — supaya Max tetap bisa jawab pakai AI beneran tanpa API key
+  try {
+    const res = await fetch('https://text.pollinations.ai/' + encodeURIComponent(MAX_SYSTEM + '\n\nPengguna: ' + text));
+    const out = (await res.text()).trim();
+    if (out && out.length > 3) return out.slice(0, 500);
+  } catch (e) {}
+  return MAX_FALLBACK[Math.floor(Math.random() * MAX_FALLBACK.length)];
 }
 
 const bot = new Telegraf(TOKEN);
