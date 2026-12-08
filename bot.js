@@ -20,6 +20,23 @@ const OWNER_WA_LINK = `https://wa.me/${OWNER_WA}`;
 const ADMIN_ID = process.env.ADMIN_TELEGRAM_ID || '';
 const ADMIN_USERNAME = (process.env.ADMIN_TELEGRAM_USERNAME || 'Miyoooo7b').replace('@', '').toLowerCase();
 const isAdmin = (ctx) => (ADMIN_ID && String(ctx.from.id) === String(ADMIN_ID)) || (ctx.from.username && ctx.from.username.toLowerCase() === ADMIN_USERNAME);
+// ID chat Owner disimpan di file, supaya /cs bisa diteruskan ke Owner
+// tanpa menampilkan username Owner ke pembeli. File ini dibuat otomatis
+// saat Owner pertama kali chat /start ke bot.
+const OWNER_FILE = path.join(__dirname, 'owner.json');
+let ownerChatId = ADMIN_ID || '';
+try { const saved = JSON.parse(fs.readFileSync(OWNER_FILE, 'utf8')); if (saved.chatId) ownerChatId = String(saved.chatId); } catch (e) {}
+const saveOwnerId = (id) => { ownerChatId = String(id); try { fs.writeFileSync(OWNER_FILE, JSON.stringify({ chatId: ownerChatId })); } catch (e) {} };
+const getOwnerId = () => ownerChatId || ADMIN_ID || '';
+const csState = new Map(); // userId -> true saat menunggu pesan CS
+async function forwardCs(ctx, pesan) {
+  const ownerId = getOwnerId();
+  const nama = ctx.from.first_name || 'Pembeli';
+  const uname = ctx.from.username ? '@' + ctx.from.username : '(tanpa username)';
+  const teks = `💬 Pesan CS baru\n\nDari: ${nama} ${uname}\nUser ID: ${ctx.from.id}\n\n${pesan}\n\n— Balas dengan: /balas ${ctx.from.id} <pesanmu>`;
+  if (!ownerId) return false;
+  try { await bot.telegram.sendMessage(ownerId, teks); return true; } catch (e) { console.log('Gagal teruskan CS:', e.message); return false; }
+}
 
 const PRODUCTS = [
   { id: '20c189f4-f0fa-4a8e-a2b5-f42d6ac034fb', slug: 'canva-invite', name: 'Canva Invite', price: 1000, desc: 'Undangan digital Canva', category: 'Digital', emoji: '🎀' },
@@ -103,7 +120,7 @@ async function askMax(text) {
 }
 
 const bot = new Telegraf(TOKEN);
-bot.start((ctx) => sendWelcome(ctx));
+bot.start((ctx) => { if (isAdmin(ctx)) saveOwnerId(ctx.from.id); return sendWelcome(ctx); });
 bot.command('menu', (ctx) => replyMenu(ctx, MENU_TEXT));
 bot.command('bantuan', (ctx) => replyMenu(ctx, MENU_TEXT));
 bot.command('help', (ctx) => replyMenu(ctx, MENU_TEXT));
@@ -113,7 +130,23 @@ bot.command('harga', (ctx) => replyMenu(ctx, `💰 Harga\n\n${PRODUCTS.map((p, i
 bot.command('kategori', (ctx) => replyMenu(ctx, `📂 Kategori\n\n${[...new Set(PRODUCTS.map((p) => p.category))].map((c) => `• ${c} — ${PRODUCTS.filter((p) => p.category === c).length} produk`).join('\n')}\n\nKetik /produk untuk lihat semua produk.`));
 bot.command('order', (ctx) => replyMenu(ctx, `🛒 Cara Order\n\n1. Ketik /produk, pilih nomor produk\n2. Ketik /beli 1\n3. Bot akan minta nama, email, dan WhatsApp kamu\n4. Simpan kode pesananmu\n5. Ketik /bayar untuk info pembayaran\n\nAtau order langsung di web:\n${STORE_URL}`));
 bot.command('bayar', (ctx) => replyMenu(ctx, `💳 Cara Bayar\n\nPembayaran via transfer bank. Untuk nomor rekening dan konfirmasi pembayaran, hubungi Owner di WhatsApp:\n\n${OWNER_WA_LINK}`));
-bot.command('cs', (ctx) => replyMenu(ctx, `💬 Customer Service\n\nHubungi Owner MIYOO STORE di WhatsApp:\n${OWNER_WA_LINK}\n\nAtau buka web toko:\n${STORE_URL}`));
+bot.command('cs', async (ctx) => {
+  const pesan = ctx.message.text.replace('/cs', '').trim();
+  if (pesan) {
+    const ok = await forwardCs(ctx, pesan);
+    return replyMenu(ctx, ok ? '✅ Pesanmu sudah dikirim ke Owner. Tunggu balasannya ya.' : 'Maaf, pesanmu belum bisa dikirim ke Owner sekarang. Coba lagi nanti ya.');
+  }
+  csState.set(ctx.from.id, true);
+  return replyMenu(ctx, `💬 Customer Service\n\nTulis keluhan atau pertanyaanmu dalam format ini:\n\nNama: (namamu)\nKode pesanan: (kalau ada, kalau tidak ada tulis -)\nPesan: (keluhan / pertanyaanmu)\n\nContoh:\nNama: Farel\nKode pesanan: -\nPesan: Kak, cara bayarnya gimana ya?\n\nTulis pesanmu di chat ini, nanti langsung diteruskan ke Owner.`);
+});
+bot.command('balas', async (ctx) => {
+  if (!isAdmin(ctx)) return replyMenu(ctx, 'Perintah ini hanya untuk Owner.');
+  const parts = ctx.message.text.replace('/balas', '').trim().split(' ');
+  const userId = parts.shift();
+  const pesan = parts.join(' ').trim();
+  if (!userId || !pesan) return replyMenu(ctx, 'Formatnya:\n/balas <user_id> <pesan>\n\nUser ID-nya ada di pesan CS yang diteruskan ke kamu.');
+  try { await bot.telegram.sendMessage(userId, `💬 Balasan dari Owner MIYOO STORE:\n\n${pesan}`); return replyMenu(ctx, '✅ Balasanmu sudah dikirim ke pembeli.'); } catch (e) { return replyMenu(ctx, 'Gagal kirim balasan, mungkin pembeli belum pernah chat bot ini.'); }
+});
 bot.command('cekpesanan', (ctx) => replyMenu(ctx, '📦 Cek Pesanan\n\nKetik kode pesananmu seperti ini:\n/cek MYO-20261208-XXXXXX'));
 bot.command('toko', (ctx) => replyMenu(ctx, `🛍️ MIYOO STORE\n${STORE_URL}`));
 
@@ -284,13 +317,22 @@ bot.hears('📦 Cek Pesanan', (ctx) => replyMenu(ctx, '📦 Cek Pesanan\n\nKetik
 bot.hears('Cek Pesanan', (ctx) => replyMenu(ctx, '📦 Cek Pesanan\n\nKetik kode pesananmu seperti ini:\n/cek MYO-20261208-XXXXXX'));
 bot.hears('💳 Bayar', (ctx) => replyMenu(ctx, `💳 Cara Bayar\n\nHubungi Owner di WhatsApp:\n${OWNER_WA_LINK}`));
 bot.hears('Bayar', (ctx) => replyMenu(ctx, `💳 Cara Bayar\n\nHubungi Owner di WhatsApp:\n${OWNER_WA_LINK}`));
-bot.hears('💬 CS', (ctx) => replyMenu(ctx, `💬 Customer Service\n\nHubungi Owner di WhatsApp:\n${OWNER_WA_LINK}`));
-bot.hears('CS', (ctx) => replyMenu(ctx, `💬 Customer Service\n\nHubungi Owner di WhatsApp:\n${OWNER_WA_LINK}`));
+bot.hears('💬 CS', (ctx) => { csState.set(ctx.from.id, true); return replyMenu(ctx, `💬 Customer Service\n\nTulis keluhan atau pertanyaanmu dalam format ini:\n\nNama: (namamu)\nKode pesanan: (kalau ada, kalau tidak ada tulis -)\nPesan: (keluhan / pertanyaanmu)\n\nContoh:\nNama: Farel\nKode pesanan: -\nPesan: Kak, cara bayarnya gimana ya?\n\nTulis pesanmu di chat ini, nanti langsung diteruskan ke Owner.`); });
+bot.hears('CS', (ctx) => { csState.set(ctx.from.id, true); return replyMenu(ctx, `💬 Customer Service\n\nTulis keluhan atau pertanyaanmu dalam format ini:\n\nNama: (namamu)\nKode pesanan: (kalau ada, kalau tidak ada tulis -)\nPesan: (keluhan / pertanyaanmu)\n\nTulis pesanmu di chat ini, nanti langsung diteruskan ke Owner.`); });
 bot.hears('🎵 Lagu', (ctx) => replyMenu(ctx, 'Tulis judul lagunya, contoh:\n/lagu bunga maaf'));
 bot.hears('🎬 Anime', (ctx) => replyMenu(ctx, 'Tulis judul animenya, contoh:\n/anime One Piece'));
 
 // Alur beli lewat chat (nama -> email -> WhatsApp)
 bot.on('text', async (ctx, next) => {
+  if (isAdmin(ctx)) saveOwnerId(ctx.from.id);
+  // Pesan CS: teruskan langsung ke Owner, tanpa tampilkan username Owner
+  if (csState.get(ctx.from.id)) {
+    csState.delete(ctx.from.id);
+    const text = ctx.message.text.trim();
+    if (text.startsWith('/')) return next();
+    const ok = await forwardCs(ctx, text);
+    return replyMenu(ctx, ok ? '✅ Pesanmu sudah dikirim ke Owner. Tunggu balasannya ya.' : 'Maaf, pesanmu belum bisa dikirim ke Owner sekarang. Owner belum pernah /start bot ini, jadi bot belum tahu ID chat Owner. Minta Owner buka bot ini dan ketik /start sekali, lalu coba /cs lagi ya.');
+  }
   // Jam 1 pagi: kalau orang masih kirim pesan, Max suruh tidur
   const hour = new Date().getHours();
   if (hour >= 1 && hour < 5) {
