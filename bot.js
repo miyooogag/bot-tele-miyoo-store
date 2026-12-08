@@ -72,10 +72,13 @@ const mainKeyboard = Markup.keyboard([
 const replyMenu = (ctx, text) => ctx.reply(text, mainKeyboard);
 const sendWelcome = async (ctx) => {
   const photoUrl = 'https://raw.githubusercontent.com/miyooogag/bot-tele-miyoo-store/main/welcome.jpg';
-  try {
-    await ctx.replyWithPhoto({ url: photoUrl }, { caption: WELCOME_TEXT, ...mainKeyboard });
-    return;
-  } catch (e) { console.error('Gagal kirim foto welcome via URL:', e.message); }
+  // Coba kirim foto via URL sampai 3 kali, supaya socket hang up tidak langsung gagal
+  for (let i = 0; i < 3; i++) {
+    try {
+      await ctx.replyWithPhoto({ url: photoUrl }, { caption: WELCOME_TEXT, ...mainKeyboard });
+      return;
+    } catch (e) { console.error(`Gagal kirim foto welcome via URL (coba ${i + 1}):`, e.message); await new Promise((r) => setTimeout(r, 1000)); }
+  }
   const photo = path.join(__dirname, 'welcome.jpg');
   try {
     if (fs.existsSync(photo)) {
@@ -301,7 +304,7 @@ bot.on('text', async (ctx, next) => {
   return next();
 });
 
-bot.launch();
+bot.launch({ dropPendingUpdates: true });
 console.log('Bot Telegram MIYOO STORE online!');
 process.once('SIGINT', () => bot.stop('SIGINT'));
 process.once('SIGTERM', () => bot.stop('SIGTERM'));
