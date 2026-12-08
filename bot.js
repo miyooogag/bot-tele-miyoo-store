@@ -10,6 +10,7 @@ require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const { Telegraf, Markup } = require('telegraf');
+const sharp = require('sharp');
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 if (!TOKEN) { console.error('Isi TELEGRAM_BOT_TOKEN dulu.'); process.exit(1); }
@@ -76,6 +77,7 @@ Bot buat main-main, seru-seruan, dan santai.
 💳 /bayar — cara bayar
 🎵 /lagu judul — cari lagu
 🎬 /anime judul — link anime + cuplikan
+🛠️ /tools — kompres foto, QR, ubah teks
 💘 /jodoh nama1 nama2 — cek jodoh
 🎭 /rp cerita — roleplay sama Max
 🤖 /max pesan — ngobrol sama Max`;
@@ -85,6 +87,7 @@ const mainKeyboard = Markup.keyboard([
   ['🛒 Order', '📦 Cek Pesanan'],
   ['💳 Bayar', '💬 CS'],
   ['🎵 Lagu', '🎬 Anime'],
+  ['🛠️ Tools'],
 ]).resize();
 
 const replyMenu = (ctx, text) => ctx.reply(text, mainKeyboard);
@@ -548,6 +551,92 @@ bot.command('stiker', async (ctx) => {
     return replyMenu(ctx, 'Maaf, fotonya gagal diubah jadi stiker. Coba foto lain ya.');
   }
 });
+// ===== SMART TOOLS — dipindah dari smart-tools-bot ke MAX BOT =====
+// Yang jalan di sini (tanpa Redis/Supabase/ffmpeg): teks, QR, gambar (sharp),
+// info PDF. /mp3, /videomp3 dan /transcribe belum bisa di MAX BOT karena
+// butuh ffmpeg dan kunci OpenAI di server — bot akan bilang begitu.
+const TOOLS_TEXT = `🛠️ SMART TOOLS
+
+📝 Teks (tulis setelah perintah):
+/upper teks — JADI HURUF BESAR
+/lower teks — jadi huruf kecil
+/titlecase teks — Jadi Huruf Kapital Setiap Kata
+/wordcount teks — hitung kata & karakter
+/json {"a":1} — rapikan JSON
+
+🔳 QR:
+/qr teks — buat gambar QR dari teks/link
+
+🖼️ Gambar (balas foto dengan perintah):
+/compress — kompres foto jadi JPG kecil
+/resize 800 — ubah lebar foto (angka = lebar px)
+/png — ubah foto jadi PNG
+/webp — ubah foto jadi WEBP
+
+📄 PDF (balas file PDF):
+/pdfinfo — jumlah halaman & info PDF
+
+🎵 Audio/video belum tersedia di MAX BOT:
+/mp3, /videomp3 dan /transcribe butuh ffmpeg & kunci OpenAI di server.`;
+async function unduhFotoBalasan(ctx) {
+  const photo = ctx.message.reply_to_message?.photo;
+  if (!photo) return null;
+  const fileId = photo[photo.length - 1].file_id;
+  const fileLink = await ctx.telegram.getFileLink(fileId);
+  const res = await fetch(fileLink.href);
+  return Buffer.from(await res.arrayBuffer());
+}
+bot.hears('🛠️ Tools', (ctx) => replyMenu(ctx, TOOLS_TEXT));
+bot.command('tools', (ctx) => replyMenu(ctx, TOOLS_TEXT));
+bot.command('upper', (ctx) => { const t = ctx.message.text.replace(/^\/upper(@\w+)?\s*/i, ''); if (!t) return replyMenu(ctx, 'Contoh:\n/upper halo dunia'); return replyMenu(ctx, t.toUpperCase()); });
+bot.command('lower', (ctx) => { const t = ctx.message.text.replace(/^\/lower(@\w+)?\s*/i, ''); if (!t) return replyMenu(ctx, 'Contoh:\n/lower HALO DUNIA'); return replyMenu(ctx, t.toLowerCase()); });
+bot.command('titlecase', (ctx) => { const t = ctx.message.text.replace(/^\/titlecase(@\w+)?\s*/i, ''); if (!t) return replyMenu(ctx, 'Contoh:\n/titlecase halo dunia'); return replyMenu(ctx, t.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())); });
+bot.command('wordcount', (ctx) => { const t = ctx.message.text.replace(/^\/wordcount(@\w+)?\s*/i, ''); if (!t) return replyMenu(ctx, 'Contoh:\n/wordcount halo dunia yang indah'); const kata = t.trim().split(/\s+/).length; return replyMenu(ctx, `📝 Wordcount\n\nKata: ${kata}\nKarakter: ${t.length}\nKarakter (tanpa spasi): ${t.replace(/\s/g, '').length}`); });
+bot.command('json', (ctx) => { const t = ctx.message.text.replace(/^\/json(@\w+)?\s*/i, ''); if (!t) return replyMenu(ctx, 'Contoh:\n/json {"a":1,"b":2}'); try { return replyMenu(ctx, '```json\n' + JSON.stringify(JSON.parse(t), null, 2).slice(0, 3500) + '\n```'); } catch (e) { return replyMenu(ctx, 'JSON-nya tidak valid. Coba cek lagi ya.'); } });
+bot.command('qr', async (ctx) => {
+  const t = ctx.message.text.replace(/^\/qr(@\w+)?\s*/i, '').trim();
+  if (!t) return replyMenu(ctx, 'Contoh:\n/qr https://miyoo-store.vercel.app');
+  try {
+    const QRCode = require('qrcode');
+    const buf = await QRCode.toBuffer(t, { width: 512, margin: 2 });
+    await ctx.replyWithPhoto({ source: buf, filename: 'qr.png' }, { caption: `🔳 QR untuk:\n${t}` });
+  } catch (e) { return replyMenu(ctx, 'Gagal membuat QR, coba teks lain ya.'); }
+});
+bot.command('compress', async (ctx) => {
+  const buf = await unduhFotoBalasan(ctx).catch(() => null);
+  if (!buf) return replyMenu(ctx, 'Balas sebuah foto dengan /compress.');
+  try { const out = await sharp(buf).jpeg({ quality: 60 }).toBuffer(); await ctx.replyWithPhoto({ source: out, filename: 'compress.jpg' }, { caption: `🗜️ Foto dikompres: ${(buf.length / 1024).toFixed(0)} KB → ${(out.length / 1024).toFixed(0)} KB` }); } catch (e) { return replyMenu(ctx, 'Gagal kompres foto, coba foto lain ya.'); }
+});
+bot.command('resize', async (ctx) => {
+  const lebar = parseInt((ctx.message.text.match(/\d+/) || ['800'])[0], 10);
+  const buf = await unduhFotoBalasan(ctx).catch(() => null);
+  if (!buf) return replyMenu(ctx, 'Balas sebuah foto dengan /resize, contoh:\n/resize 800');
+  try { const out = await sharp(buf).resize(lebar).jpeg({ quality: 85 }).toBuffer(); await ctx.replyWithPhoto({ source: out, filename: 'resize.jpg' }, { caption: `📐 Foto diubah ke lebar ${lebar}px` }); } catch (e) { return replyMenu(ctx, 'Gagal resize foto, coba foto lain ya.'); }
+});
+bot.command('png', async (ctx) => {
+  const buf = await unduhFotoBalasan(ctx).catch(() => null);
+  if (!buf) return replyMenu(ctx, 'Balas sebuah foto dengan /png.');
+  try { const out = await sharp(buf).png().toBuffer(); await ctx.replyWithDocument({ source: out, filename: 'gambar.png' }, { caption: '🖼️ Foto diubah ke PNG' }); } catch (e) { return replyMenu(ctx, 'Gagal ubah ke PNG, coba foto lain ya.'); }
+});
+bot.command('webp', async (ctx) => {
+  const buf = await unduhFotoBalasan(ctx).catch(() => null);
+  if (!buf) return replyMenu(ctx, 'Balas sebuah foto dengan /webp.');
+  try { const out = await sharp(buf).webp({ quality: 85 }).toBuffer(); await ctx.replyWithDocument({ source: out, filename: 'gambar.webp' }, { caption: '🖼️ Foto diubah ke WEBP' }); } catch (e) { return replyMenu(ctx, 'Gagal ubah ke WEBP, coba foto lain ya.'); }
+});
+bot.command('pdfinfo', async (ctx) => {
+  const doc = ctx.message.reply_to_message?.document;
+  if (!doc || !/pdf/i.test(doc.mime_type || '') && !/\.pdf$/i.test(doc.file_name || '')) return replyMenu(ctx, 'Balas sebuah file PDF dengan /pdfinfo.');
+  try {
+    const fileLink = await ctx.telegram.getFileLink(doc.file_id);
+    const res = await fetch(fileLink.href);
+    const buf = Buffer.from(await res.arrayBuffer());
+    const { PDFDocument } = require('pdf-lib');
+    const pdf = await PDFDocument.load(buf, { ignoreEncryption: true });
+    const info = `📄 Info PDF\n\nNama: ${doc.file_name || '-'}\nHalaman: ${pdf.getPageCount()}\nUkuran: ${(buf.length / 1024).toFixed(0)} KB\nJudul: ${pdf.getTitle() || '-'}\nPenulis: ${pdf.getAuthor() || '-'}`;
+    return replyMenu(ctx, info);
+  } catch (e) { return replyMenu(ctx, 'Gagal membaca PDF, coba file lain ya.'); }
+});
+bot.command(['mp3', 'videomp3', 'transcribe'], (ctx) => replyMenu(ctx, 'Fitur ini belum tersedia di MAX BOT, karena server bot tidak punya ffmpeg dan kunci OpenAI. Yang sudah bisa: /tools untuk lihat daftar tools yang jalan.'));
 bot.command('quotes', (ctx) => {
   const quotes = ['Jangan menyerah, hari ini mungkin berat, tapi besok bisa lebih baik.', 'Sedikit demi sedikit, lama-lama menjadi bukit.', 'Belanja boleh, tapi ingat tabungan juga ya.', 'Gagal itu bukan akhir, itu awal dari cerita yang lebih keren.', 'Kamu lebih kuat dari yang kamu kira, boss.', 'Mimpi tidak akan tercapai kalau cuma dipikirin, gas kerjain.', 'Hari ini capek, besok bangga. Tetap jalan.', 'Jangan bandingkan dirimu dengan orang lain, kamu punya jalan sendiri.', 'Santai saja, semua ada waktunya.', 'Kecil-kecil jadi besar, yang penting konsisten.', 'Kalau lelah, istirahat. Kalau menyerah, jangan.', 'Kamu tidak harus sempurna, cukup terus bergerak.', 'Rezeki tidak akan tertukar, tenang saja.', 'Jangan takut mulai dari nol, semua orang pernah di sana.', 'Hari yang baik dimulai dari pikiran yang baik.', 'Kamu pantas dapat yang terbaik, jangan terima yang biasa saja.', 'Senyum dulu, masalah belakangan.', 'Fokus ke proses, hasil akan mengikuti.', 'Jangan lupa bersyukur, hari ini kamu masih bisa berjuang.', 'Max percaya sama kamu, boss.'];
   return replyMenu(ctx, quotes[Math.floor(Math.random() * quotes.length)]);
