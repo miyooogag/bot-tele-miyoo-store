@@ -189,12 +189,23 @@ bot.command('unduh', async (ctx) => {
   const link = ctx.message.text.split(' ')[1];
   if (!link) return replyMenu(ctx, 'Tulis link-nya, contoh:\n/unduh https://www.youtube.com/watch?v=xxxxx');
   await replyMenu(ctx, '📥 Lagi unduh audionya, tunggu sebentar ya...');
-  try {
-    const res = await fetch('https://api.cobalt.tools/', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ url: link, downloadMode: 'audio', audioFormat: 'mp3' }) });
-    const data = await res.json();
-    if (data.url) return ctx.replyWithAudio({ url: data.url }, { caption: `🎵 Audio dari: ${link}` });
-    return replyMenu(ctx, `Belum bisa unduh audio ini, coba link lain ya.\n\nKamu bisa unduh manual di sini:\n${link}`);
-  } catch (e) { return replyMenu(ctx, `Belum bisa unduh audio ini, coba link lain ya.\n\nKamu bisa unduh manual di sini:\n${link}`); }
+  // Cobalt API yang benar: /api/json, coba beberapa instance sampai ada yang berhasil
+  const instances = ['https://api.cobalt.tools/api/json', 'https://co.api.cobalt.tools/api/json', 'https://api.cobalt.tools/'];
+  for (const api of instances) {
+    try {
+      const res = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ url: link, downloadMode: 'audio', audioFormat: 'mp3' }) });
+      const data = await res.json().catch(() => ({}));
+      const audioUrl = data.url || data.picker?.[0]?.url;
+      if (!audioUrl) continue;
+      // Unduh audionya dulu ke bot, lalu kirim sebagai file audio langsung di Telegram
+      const audioRes = await fetch(audioUrl);
+      if (!audioRes.ok) continue;
+      const buf = Buffer.from(await audioRes.arrayBuffer());
+      if (buf.length < 1000 || buf.length > 45 * 1024 * 1024) continue;
+      return ctx.replyWithAudio({ source: buf, filename: 'lagu.mp3' }, { caption: `🎵 Audio dari: ${link}` });
+    } catch (e) { continue; }
+  }
+  return replyMenu(ctx, `Belum bisa unduh audio ini, coba link lain ya.\n\nKamu bisa unduh manual di sini:\n${link}`);
 });
 bot.command('anime', (ctx) => {
   const judul = ctx.message.text.split(' ').slice(1).join(' ');
