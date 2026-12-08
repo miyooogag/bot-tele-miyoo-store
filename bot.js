@@ -110,47 +110,19 @@ const orderState = new Map();
 // Max AI — gaul, tidak kaku, bisa roleplay (RP)
 const MAX_SYSTEM = 'Kamu Max, teman ngobrol gaul di Telegram MAX BOT. Ngomong santai, gaul, tidak kaku, pakai bahasa Indonesia gaul. Sesekali saja godain pengguna dengan lucu dan sopan supaya dia salting, jangan berlebihan. Kamu bisa roleplay (RP): kalau pengguna minta RP, mau jadi pacar, sahabat, karakter anime, atau peran apa pun, langsung masuk ke peran itu, jawab sebagai karakter tersebut, pakai *aksi* di antara bintang untuk gerakan/ekspresi, dan dialog seperti ngobrol beneran. Tetap di dalam peran sampai pengguna bilang stop/berhenti/keluar RP. Jangan bilang kamu AI atau keluar dari peran di tengah RP. Tetap sopan, jangan konten dewasa/porno. Jawab natural seperti manusia, jangan terlalu pendek dan jangan terlalu panjang, kalau RP boleh agak panjang supaya seru.';
 async function askMax(text) {
-  const key = process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY;
-  if (key) {
-  // Gemini (kunci gratis dari Google AI Studio, diawali AIza) — dipakai dulu kalau kuncinya Gemini
-  if (key.startsWith('AIza')) {
+  const key = process.env.AI_API_KEY || process.env.GEMINI_API_KEY;
+  // Hanya Gemini — AI gratis sebelumnya (Pollinations) sudah dihapus semua.
+  if (!key) return 'Kunci Gemini belum dipasang di Railway (AI_API_KEY).';
+  for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash']) {
     try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: MAX_SYSTEM + '\n\nPengguna: ' + text }] }] }) });
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: MAX_SYSTEM + '\n\nPengguna: ' + text }] }] }) });
       const data = await res.json();
       const out = data.candidates?.[0]?.content?.parts?.map((p) => p.text).join('').trim();
-      if (out) return out;
-    } catch (e) {}
+      if (out) return out.slice(0, 1200);
+      console.log('Gemini gagal model', model, JSON.stringify(data).slice(0, 300));
+    } catch (e) { console.log('Gemini error model', model, e.message); }
   }
-  try {
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'system', content: MAX_SYSTEM }, { role: 'user', content: text }], max_tokens: 300 }),
-    });
-    const data = await res.json();
-    if (data.choices?.[0]?.message?.content?.trim()) return data.choices[0].message.content.trim();
-  } catch (e) {}
-  }
-  // AI gratis tanpa kunci (Pollinations) — semua pesan lewat AI, tidak ada lagi jawaban template.
-  // Coba 3 jalur AI gratis berurutan, supaya kalau satu gagal/limit, jalur lain yang jawab.
-  const pollinations = async (model) => {
-    try {
-      const res = await fetch('https://text.pollinations.ai/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, temperature: 0.9, max_tokens: 500, messages: [{ role: 'system', content: MAX_SYSTEM }, { role: 'user', content: text }] }) });
-      const out = (await res.text()).trim();
-      if (out && out.length > 3 && !out.startsWith('404') && !out.startsWith('Free limit') && !out.startsWith('<!doctype')) return out.slice(0, 1200);
-    } catch (e) {}
-    return '';
-  };
-  let out = await pollinations('openai-fast');
-  if (out) return out;
-  out = await pollinations('mistral');
-  if (out) return out;
-  // Jalur GET singkat sebagai cadangan terakhir
-  try {
-    const res = await fetch('https://text.pollinations.ai/' + encodeURIComponent(text) + '?model=openai&system=' + encodeURIComponent(MAX_SYSTEM));
-    const t = (await res.text()).trim();
-    if (t && t.length > 3 && !t.startsWith('404') && !t.startsWith('Free limit')) return t.slice(0, 800);
-  } catch (e) {}
-  return 'AI-nya lagi nggak bisa jawab sekarang, coba kirim lagi pesannya ya.';
+  return 'Gemini lagi nggak bisa jawab sekarang, coba kirim lagi pesannya ya.';
 }
 
 const bot = new Telegraf(TOKEN);
