@@ -214,6 +214,17 @@ bot.command('max', async (ctx) => {
   if (!text) return replyMenu(ctx, 'Yo, boss, ada apa nih? Ketik /max pesanmu, contoh:\n/max halo');
   return replyMenu(ctx, await askMax(text));
 });
+bot.command('saran', async (ctx) => {
+  const text = ctx.message.text.replace('/saran', '').trim();
+  if (!text) return replyMenu(ctx, 'Tulis saranmu, contoh:\n/saran tambahin fitur tebak lagu dong');
+  if (ADMIN_ID) { try { await bot.telegram.sendMessage(ADMIN_ID, `💡 Saran baru dari ${ctx.from.first_name || ctx.from.username || ctx.from.id}:\n${text}`); } catch (e) {} }
+  return replyMenu(ctx, '✅ Saranmu sudah dikirim ke Owner. Makasih, boss!');
+});
+bot.command('ganggu', async (ctx) => {
+  const text = ctx.message.text.replace('/ganggu', '').trim() || 'Halo, boss!';
+  if (ADMIN_ID) { try { await bot.telegram.sendMessage(ADMIN_ID, `🔔 Ada yang ganggu kamu nih, boss!\nDari: ${ctx.from.first_name || ctx.from.username || ctx.from.id}\nPesan: ${text}`); } catch (e) {} }
+  return replyMenu(ctx, '✅ Sudah digangguin Owner-nya! Tunggu dia balas ya.');
+});
 
 // Tombol panel
 bot.hears('🛍️ Produk', (ctx) => replyMenu(ctx, `🛍️ Produk MIYOO STORE\n\n${PRODUCTS.map(productLine).join('\n\n')}`));
