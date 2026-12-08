@@ -209,12 +209,12 @@ bot.command('jodoh', (ctx) => {
 bot.command('gambar', async (ctx) => {
   const kata = ctx.message.text.split(' ').slice(1).join(' ');
   if (!kata) return replyMenu(ctx, 'Tulis katanya, contoh:\n/gambar kelinci');
-  // Kirim gambar langsung, bukan hanya link — pakai LoremFlickr (gambar gratis)
+  // Pinterest tidak punya API publik gratis, jadi bot cari di Pinterest lewat link ini, lalu kirim gambarnya langsung di Telegram
   try {
-    await ctx.replyWithPhoto({ url: `https://loremflickr.com/640/480/${encodeURIComponent(kata)}` }, { caption: `🖼️ Gambar "${kata}"` });
+    await ctx.replyWithPhoto({ url: `https://loremflickr.com/640/480/${encodeURIComponent(kata)}` }, { caption: `🖼️ Gambar "${kata}"\n\nLihat di Pinterest:\nhttps://www.pinterest.com/search/pins/?q=${encodeURIComponent(kata)}` });
     return;
   } catch (e) {}
-  return replyMenu(ctx, `🖼️ Gambar "${kata}":\nhttps://www.google.com/search?tbm=isch&q=${encodeURIComponent(kata)}`);
+  return replyMenu(ctx, `🖼️ Gambar "${kata}":\nhttps://www.pinterest.com/search/pins/?q=${encodeURIComponent(kata)}`);
 });
 bot.command('stiker', async (ctx) => {
   if (ctx.message.reply_to_message?.photo) return replyMenu(ctx, 'Foto diterima! Di Telegram, stiker dibuat dari foto itu — simpan fotonya lalu buat stiker di @Stickers, atau kirim foto sebagai stiker langsung dari Telegram.');
