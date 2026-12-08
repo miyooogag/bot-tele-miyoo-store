@@ -233,8 +233,15 @@ bot.command('gambar', async (ctx) => {
   return replyMenu(ctx, `🖼️ Gambar "${kata}":\nhttps://www.pinterest.com/search/pins/?q=${encodeURIComponent(kata)}`);
 });
 bot.command('stiker', async (ctx) => {
-  if (ctx.message.reply_to_message?.photo) return replyMenu(ctx, 'Foto diterima! Di Telegram, stiker dibuat dari foto itu — simpan fotonya lalu buat stiker di @Stickers, atau kirim foto sebagai stiker langsung dari Telegram.');
-  return replyMenu(ctx, 'Balas sebuah foto dengan /stiker, nanti aku bantu ubah jadi stiker.');
+  const photo = ctx.message.reply_to_message?.photo;
+  if (!photo) return replyMenu(ctx, 'Balas sebuah foto dengan /stiker, nanti aku ubah jadi stiker langsung.');
+  const fileId = photo[photo.length - 1].file_id;
+  try {
+    await ctx.replyWithSticker(fileId);
+    return;
+  } catch (e) {
+    return replyMenu(ctx, 'Foto diterima, tapi Telegram menolak foto ini jadi stiker langsung karena formatnya bukan WEBP 512x512. Coba foto lain, atau buat di @Stickers — kirim foto itu ke @Stickers, pilih buat stiker baru.');
+  }
 });
 bot.command('quotes', (ctx) => {
   const quotes = ['Jangan menyerah, hari ini mungkin berat, tapi besok bisa lebih baik.', 'Sedikit demi sedikit, lama-lama menjadi bukit.', 'Belanja boleh, tapi ingat tabungan juga ya.', 'Gagal itu bukan akhir, itu awal dari cerita yang lebih keren.', 'Kamu lebih kuat dari yang kamu kira, boss.', 'Mimpi tidak akan tercapai kalau cuma dipikirin, gas kerjain.', 'Hari ini capek, besok bangga. Tetap jalan.', 'Jangan bandingkan dirimu dengan orang lain, kamu punya jalan sendiri.', 'Santai saja, semua ada waktunya.', 'Kecil-kecil jadi besar, yang penting konsisten.', 'Kalau lelah, istirahat. Kalau menyerah, jangan.', 'Kamu tidak harus sempurna, cukup terus bergerak.', 'Rezeki tidak akan tertukar, tenang saja.', 'Jangan takut mulai dari nol, semua orang pernah di sana.', 'Hari yang baik dimulai dari pikiran yang baik.', 'Kamu pantas dapat yang terbaik, jangan terima yang biasa saja.', 'Senyum dulu, masalah belakangan.', 'Fokus ke proses, hasil akan mengikuti.', 'Jangan lupa bersyukur, hari ini kamu masih bisa berjuang.', 'Max percaya sama kamu, boss.'];
