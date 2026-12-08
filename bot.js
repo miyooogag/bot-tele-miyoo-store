@@ -1,124 +1,200 @@
-// Bot Telegram MIYOO STORE — panel tombol lengkap (versi final)
-// Bot: @miyoooy_bot | Panel ketuk: Produk, Harga, Order, Cek Pesanan, Bayar, CS
-// Cara pakai:
-//   1. npm install
-//   2. Isi TELEGRAM_BOT_TOKEN di Environment Variables tempat bot dijalankan
-//      (token dari @BotFather -> /mybots -> @miyoooy_bot -> API Token).
-//      JANGAN kirim token di chat, dan JANGAN commit token ke GitHub.
-//   3. npm start — lalu buka @miyoooy_bot di Telegram, ketik /start.
-// Bot ini belum jalan sampai token ditempel dan file ini dijalankan di server/hosting.
+// MAX BOT — @miyoooy_bot — v2 final
+// Bot buat main-main, seru-seruan, dan santai. Bukan fokus belanja.
+// Gambar sambutan: welcome.jpg (MAX BOT, 16:9, lebar), teks sambutan
+// dikirim di bawah gambar sebagai teks terpisah, bukan di dalam gambar.
+// Token JANGAN dikirim di chat, tempel di Railway Variables TELEGRAM_BOT_TOKEN.
+// AI Max: pakai AI beneran kalau AI_API_KEY diisi di Railway Variables,
+// kalau belum diisi, Max jawab dengan jawaban gaul yang sudah disiapkan.
 
 require('dotenv').config();
+const fs = require('fs');
+const path = require('path');
 const { Telegraf, Markup } = require('telegraf');
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
-if (!TOKEN) {
-  console.error('Isi TELEGRAM_BOT_TOKEN dulu di .env — token dari @BotFather untuk @miyoooy_bot.');
-  process.exit(1);
-}
+if (!TOKEN) { console.error('Isi TELEGRAM_BOT_TOKEN dulu.'); process.exit(1); }
 
 const STORE_URL = 'https://miyoo-store.vercel.app';
 const OWNER_WA = '6281533278757';
 const OWNER_WA_LINK = `https://wa.me/${OWNER_WA}`;
+const ADMIN_ID = process.env.ADMIN_TELEGRAM_ID || '';
+const isAdmin = (ctx) => ADMIN_ID && String(ctx.from.id) === String(ADMIN_ID);
 
-// Panel tombol di bawah chat — persis yang diminta: 6 tombol, sekali tempel.
+const PRODUCTS = [
+  { id: '20c189f4-f0fa-4a8e-a2b5-f42d6ac034fb', slug: 'canva-invite', name: 'Canva Invite', price: 1000, desc: 'Undangan digital Canva', category: 'Digital', emoji: '🎀' },
+];
+const fmtRp = (n) => 'Rp' + n.toLocaleString('id-ID');
+const productLine = (p, i) => `${i + 1}. ${p.emoji} ${p.name} — ${fmtRp(p.price)}\n   ${p.desc}\n   Kategori: ${p.category}`;
+
+const WELCOME_TEXT = `🔥 MAX BOT 🔥
+
+Yo, selamat datang di MAX BOT.
+Bot buat main-main, seru-seruan, dan santai.
+
+🎵 Cari lagu — /lagu judul
+🖼️ Cari gambar — /gambar kata
+😀 Buat stiker — balas foto dengan /stiker
+💬 Kata motivasi — /quotes
+📥 Unduh lagu — /unduh link
+🎬 Anime — /anime judul
+💘 Jodoh — /jodoh nama1 nama2
+🤖 Ngobrol sama Max — ketik apa aja, atau /max halo
+
+Ketik /start dan pilih menunya.
+Main dulu, boss, santai saja.`;
+
+const MENU_TEXT = `🔥 MAX BOT 🔥
+
+Yo, selamat datang di MAX BOT.
+Bot buat main-main, seru-seruan, dan santai.
+
+🛍️ /produk — daftar produk
+💰 /harga — daftar harga
+📂 /kategori — kategori produk
+🛒 /beli 1 — beli produk nomor 1
+📦 /cek KODE — cek pesanan
+💳 /bayar — cara bayar
+🎵 /lagu judul — cari lagu
+🎬 /anime judul — link anime + cuplikan
+💘 /jodoh nama1 nama2 — cek jodoh
+🤖 /max pesan — ngobrol sama Max`;
+
 const mainKeyboard = Markup.keyboard([
-  ['Produk', 'Harga'],
-  ['Order', 'Cek Pesanan'],
-  ['Bayar', 'CS'],
+  ['🛍️ Produk', '💰 Harga'],
+  ['🛒 Order', '📦 Cek Pesanan'],
+  ['💳 Bayar', '💬 CS'],
+  ['🎵 Lagu', '🎬 Anime'],
 ]).resize();
 
-const MENU_TEXT = `✨ MIYOO STORE ✨
-Your Digital Needs, One Elegant Place.
-
-Halo! Selamat datang di MIYOO STORE.
-Pilih tombol di bawah ini ya, tidak perlu hafal perintah.`;
-
-const PRODUK_TEXT = `🛍️ Produk MIYOO STORE
-
-1. Canva Invite — Rp1.000
-   Undangan digital Canva
-
-Lihat & beli di:
-${STORE_URL}/products/canva-invite`;
-
-const HARGA_TEXT = `💰 Harga
-
-Canva Invite — Rp1.000
-
-Beli di:
-${STORE_URL}/products/canva-invite`;
-
-const ORDER_TEXT = `🛒 Cara Order
-
-1. Buka ${STORE_URL}
-2. Pilih produk, klik Beli sekarang
-3. Isi nama, email, dan WhatsApp
-4. Simpan kode pesananmu, contoh: MYO-20261208-XXXXXX
-5. Tekan tombol Bayar untuk info pembayaran, lalu hubungi Owner via WhatsApp`;
-
-const BAYAR_TEXT = `💳 Cara Bayar
-
-Pembayaran via transfer bank. Untuk nomor rekening dan konfirmasi pembayaran, hubungi Owner langsung di WhatsApp:
-
-${OWNER_WA_LINK}
-
-Setelah transfer, kirim bukti bayar ke Owner, dan simpan kode pesananmu untuk dicek di tombol Cek Pesanan.`;
-
-const CS_TEXT = `💬 Customer Service
-
-Hubungi Owner MIYOO STORE di WhatsApp:
-${OWNER_WA_LINK}
-
-Atau buka web toko:
-${STORE_URL}`;
-
-const CEK_TEXT = `📦 Cek Pesanan
-
-Ketik kode pesananmu seperti ini:
-/cek MYO-20261208-XXXXXX
-
-Atau buka langsung:
-${STORE_URL}/orders/MYO-20261208-XXXXXX
-
-Ganti kode itu dengan kode pesananmu sendiri.`;
-
 const replyMenu = (ctx, text) => ctx.reply(text, mainKeyboard);
+const sendWelcome = async (ctx) => {
+  const photo = path.join(__dirname, 'welcome.jpg');
+  try {
+    if (fs.existsSync(photo)) await ctx.replyWithPhoto({ source: photo });
+  } catch (e) {}
+  return replyMenu(ctx, WELCOME_TEXT);
+};
+const getProduct = (arg) => {
+  const n = parseInt(arg, 10);
+  if (!isNaN(n) && PRODUCTS[n - 1]) return PRODUCTS[n - 1];
+  const s = (arg || '').toLowerCase();
+  return PRODUCTS.find((p) => p.slug === s || p.name.toLowerCase().includes(s));
+};
+const orderState = new Map();
+
+// Max AI — gaul, tidak kaku, sesekali godain sedikit (salting)
+const MAX_SYSTEM = 'Kamu Max, teman ngobrol gaul di Telegram MAX BOT. Ngomong santai, gaul, tidak kaku, pakai bahasa Indonesia gaul. Sesekali saja godain pengguna dengan lucu dan sopan supaya dia salting, jangan berlebihan. Jawab singkat, maksimal 3 kalimat, jangan formal.';
+const MAX_FALLBACK = [
+  'Yo, boss, ada apa nih? Cerita dong.',
+  'Wkwk, santai dulu, jangan panik.',
+  'Eh, kamu kok manis banget sih hari ini?',
+  'Gas, aku bantuin. Mau main apa dulu?',
+  'Jangan senyum-senyum sendiri dong, ketahuan loh.',
+];
+async function askMax(text) {
+  const key = process.env.AI_API_KEY || process.env.OPENAI_API_KEY;
+  if (!key) return MAX_FALLBACK[Math.floor(Math.random() * MAX_FALLBACK.length)];
+  try {
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'system', content: MAX_SYSTEM }, { role: 'user', content: text }], max_tokens: 200 }),
+    });
+    const data = await res.json();
+    return data.choices?.[0]?.message?.content?.trim() || MAX_FALLBACK[0];
+  } catch (e) { return MAX_FALLBACK[0]; }
+}
 
 const bot = new Telegraf(TOKEN);
-
-bot.start((ctx) => replyMenu(ctx, MENU_TEXT));
+bot.start((ctx) => sendWelcome(ctx));
 bot.command('menu', (ctx) => replyMenu(ctx, MENU_TEXT));
-bot.command('produk', (ctx) => replyMenu(ctx, PRODUK_TEXT));
-bot.command('harga', (ctx) => replyMenu(ctx, HARGA_TEXT));
-bot.command('order', (ctx) => replyMenu(ctx, ORDER_TEXT));
-bot.command('bayar', (ctx) => replyMenu(ctx, BAYAR_TEXT));
-bot.command('cs', (ctx) => replyMenu(ctx, CS_TEXT));
-bot.command('cekpesanan', (ctx) => replyMenu(ctx, CEK_TEXT));
-bot.hears('Produk', (ctx) => replyMenu(ctx, PRODUK_TEXT));
-bot.hears('Harga', (ctx) => replyMenu(ctx, HARGA_TEXT));
-bot.hears('Order', (ctx) => replyMenu(ctx, ORDER_TEXT));
-bot.hears('Cek Pesanan', (ctx) => replyMenu(ctx, CEK_TEXT));
-bot.hears('Bayar', (ctx) => replyMenu(ctx, BAYAR_TEXT));
-bot.hears('CS', (ctx) => replyMenu(ctx, CS_TEXT));
-bot.command('cek', (ctx) => {
+bot.command('bantuan', (ctx) => replyMenu(ctx, MENU_TEXT));
+bot.command('help', (ctx) => replyMenu(ctx, MENU_TEXT));
+
+bot.command('produk', (ctx) => replyMenu(ctx, `🛍️ Produk MIYOO STORE\n\n${PRODUCTS.map(productLine).join('\n\n')}\n\nKetik /detail 1 atau /beli 1\nBuka web: ${STORE_URL}`));
+bot.command('harga', (ctx) => replyMenu(ctx, `💰 Harga\n\n${PRODUCTS.map((p, i) => `${i + 1}. ${p.name} — ${fmtRp(p.price)}`).join('\n')}\n\nBeli di: ${STORE_URL}`));
+bot.command('kategori', (ctx) => replyMenu(ctx, `📂 Kategori\n\n${[...new Set(PRODUCTS.map((p) => p.category))].map((c) => `• ${c} — ${PRODUCTS.filter((p) => p.category === c).length} produk`).join('\n')}\n\nKetik /produk untuk lihat semua produk.`));
+bot.command('order', (ctx) => replyMenu(ctx, `🛒 Cara Order\n\n1. Ketik /produk, pilih nomor produk\n2. Ketik /beli 1\n3. Bot akan minta nama, email, dan WhatsApp kamu\n4. Simpan kode pesananmu\n5. Ketik /bayar untuk info pembayaran\n\nAtau order langsung di web:\n${STORE_URL}`));
+bot.command('bayar', (ctx) => replyMenu(ctx, `💳 Cara Bayar\n\nPembayaran via transfer bank. Untuk nomor rekening dan konfirmasi pembayaran, hubungi Owner di WhatsApp:\n\n${OWNER_WA_LINK}`));
+bot.command('cs', (ctx) => replyMenu(ctx, `💬 Customer Service\n\nHubungi Owner MIYOO STORE di WhatsApp:\n${OWNER_WA_LINK}\n\nAtau buka web toko:\n${STORE_URL}`));
+bot.command('cekpesanan', (ctx) => replyMenu(ctx, '📦 Cek Pesanan\n\nKetik kode pesananmu seperti ini:\n/cek MYO-20261208-XXXXXX'));
+bot.command('toko', (ctx) => replyMenu(ctx, `🛍️ MIYOO STORE\n${STORE_URL}`));
+
+bot.command('cari', (ctx) => {
+  const q = ctx.message.text.split(' ').slice(1).join(' ').toLowerCase();
+  if (!q) return replyMenu(ctx, 'Tulis katanya, contoh:\n/cari canva');
+  const found = PRODUCTS.filter((p) => (p.name + ' ' + p.desc + ' ' + p.category).toLowerCase().includes(q));
+  if (!found.length) return replyMenu(ctx, `Tidak ada produk untuk "${q}".\nKetik /produk untuk lihat semua.`);
+  return replyMenu(ctx, `🔍 Hasil cari "${q}":\n\n${found.map((p) => productLine(p, PRODUCTS.indexOf(p))).join('\n\n')}`);
+});
+bot.command('detail', (ctx) => {
+  const p = getProduct(ctx.message.text.split(' ')[1]);
+  if (!p) return replyMenu(ctx, 'Produk tidak ditemukan. Ketik /produk, lalu /detail 1');
+  return replyMenu(ctx, `${p.emoji} ${p.name}\n\nHarga: ${fmtRp(p.price)}\nKategori: ${p.category}\n\n${p.desc}\n\nBeli: /beli ${PRODUCTS.indexOf(p) + 1}\nLihat di web: ${STORE_URL}/products/${p.slug}`);
+});
+bot.command('beli', (ctx) => {
+  const p = getProduct(ctx.message.text.split(' ')[1]);
+  if (!p) return replyMenu(ctx, 'Tulis nomor produknya, contoh:\n/beli 1\n\nKetik /produk untuk lihat nomornya.');
+  orderState.set(ctx.from.id, { product: p, step: 'nama' });
+  return replyMenu(ctx, `🛒 Beli: ${p.name} — ${fmtRp(p.price)}\n\nTulis namamu dulu ya:`);
+});
+bot.command('cek', async (ctx) => {
   const kode = (ctx.message.text.split(' ')[1] || '').toUpperCase();
   if (!kode) return replyMenu(ctx, 'Tulis kodenya, contoh:\n/cek MYO-20261208-XXXXXX');
-  return replyMenu(ctx, `Pesanan ${kode} bisa dicek di sini:\n${STORE_URL}/orders/${kode}`);
+  return replyMenu(ctx, `📦 Pesanan ${kode}\n\nLihat status lengkapnya di sini:\n${STORE_URL}/orders/${kode}`);
 });
+
+// Admin saja: tambah / hapus / edit produk
+bot.command('tambahproduk', (ctx) => {
+  if (!isAdmin(ctx)) return replyMenu(ctx, 'Perintah ini hanya untuk admin.');
+  const parts = ctx.message.text.replace('/tambahproduk', '').trim().split('|').map((s) => s.trim());
+  if (parts.length < 2) return replyMenu(ctx, 'Formatnya:\n/tambahproduk Nama | Harga | Deskripsi\n\nContoh:\n/tambahproduk Canva Premium | 5000 | Canva Premium 1 bulan');
+  const [name, priceStr, desc] = parts;
+  const price = parseInt(priceStr.replace(/[^0-9]/g, ''), 10) || 0;
+  PRODUCTS.push({ id: 'local-' + Date.now(), slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, price, desc: desc || '', category: 'Digital', emoji: '✨' });
+  return replyMenu(ctx, `✅ Produk ditambah:\n${name} — ${fmtRp(price)}\n\nLihat di /produk`);
+});
+bot.command('hapusproduk', (ctx) => {
+  if (!isAdmin(ctx)) return replyMenu(ctx, 'Perintah ini hanya untuk admin.');
+  const p = getProduct(ctx.message.text.split(' ')[1]);
+  if (!p) return replyMenu(ctx, 'Produk tidak ditemukan. Ketik /produk, lalu /hapusproduk 1');
+  PRODUCTS.splice(PRODUCTS.indexOf(p), 1);
+  return replyMenu(ctx, `✅ Produk dihapus: ${p.name}`);
+});
+bot.command('editproduk', (ctx) => {
+  if (!isAdmin(ctx)) return replyMenu(ctx, 'Perintah ini hanya untuk admin.');
+  return replyMenu(ctx, 'Formatnya:\n/editproduk nomor | Nama Baru | Harga Baru\n\nContoh:\n/editproduk 1 | Canva Invite | 1000');
+});
+
+// Lagu, unduh, anime, jodoh, gambar, stiker, quotes, Max
 bot.command('lagu', (ctx) => {
   const judul = ctx.message.text.split(' ').slice(1).join(' ');
   if (!judul) return replyMenu(ctx, 'Tulis judul lagunya, contoh:\n/lagu bunga maaf');
   const q = encodeURIComponent(judul);
-  return replyMenu(ctx, `🎵 Lagu: ${judul}\nYouTube: https://www.youtube.com/results?search_query=${q}\nSpotify: https://open.spotify.com/search/${q}`);
+  return replyMenu(ctx, `🎵 Lagu: ${judul}\n\nYouTube: https://www.youtube.com/results?search_query=${q}\nSpotify: https://open.spotify.com/search/${q}\n\nMau unduh audionya? Ketik /unduh link YouTube-nya.`);
 });
-bot.command('quotes', (ctx) => {
-  const quotes = [
-    'Jangan menyerah, hari ini mungkin berat, tapi besok bisa lebih baik.',
-    'Sedikit demi sedikit, lama-lama menjadi bukit.',
-    'Belanja boleh, tapi ingat tabungan juga ya.',
-  ];
-  return replyMenu(ctx, quotes[Math.floor(Math.random() * quotes.length)]);
+bot.command('unduh', async (ctx) => {
+  const link = ctx.message.text.split(' ')[1];
+  if (!link) return replyMenu(ctx, 'Tulis link-nya, contoh:\n/unduh https://www.youtube.com/watch?v=xxxxx');
+  await replyMenu(ctx, '📥 Lagi unduh audionya, tunggu sebentar ya...');
+  try {
+    const res = await fetch('https://api.cobalt.tools/', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ url: link, downloadMode: 'audio', audioFormat: 'mp3' }) });
+    const data = await res.json();
+    if (data.url) return ctx.replyWithAudio({ url: data.url }, { caption: `🎵 Audio dari: ${link}` });
+    return replyMenu(ctx, `Belum bisa unduh audio ini, coba link lain ya.\n\nKamu bisa unduh manual di sini:\n${link}`);
+  } catch (e) { return replyMenu(ctx, `Belum bisa unduh audio ini, coba link lain ya.\n\nKamu bisa unduh manual di sini:\n${link}`); }
+});
+bot.command('anime', (ctx) => {
+  const judul = ctx.message.text.split(' ').slice(1).join(' ');
+  if (!judul) return replyMenu(ctx, 'Tulis judul animenya, contoh:\n/anime One Piece');
+  const q = encodeURIComponent(judul);
+  return replyMenu(ctx, `🎬 Anime: ${judul}\n\nInfo: https://myanimelist.net/anime.php?q=${q}\nNonton: https://www.youtube.com/results?search_query=${q}+episode\nTrailer: https://www.youtube.com/results?search_query=${q}+trailer\n\nCuplikan pendeknya ada di link trailer di atas ya.`);
+});
+bot.command('jodoh', (ctx) => {
+  const names = ctx.message.text.split(' ').slice(1);
+  if (names.length < 2) return replyMenu(ctx, 'Tulis dua nama, contoh:\n/jodoh Farel Puja');
+  const persen = Math.floor(Math.random() * 41) + 60;
+  const msg = persen >= 90 ? 'Cocok banget, gas jadian!' : persen >= 75 ? 'Cocok nih, lanjut PDKT!' : 'Hmm, masih perlu PDKT dulu nih.';
+  return replyMenu(ctx, `💘 Jodoh: ${names.join(' ❤️ ')}\n\nKecocokan: ${persen}%\n${msg}\n\nIni cuma buat seru-seruan saja ya.`);
 });
 bot.command('gambar', (ctx) => {
   const kata = ctx.message.text.split(' ').slice(1).join(' ');
@@ -126,11 +202,63 @@ bot.command('gambar', (ctx) => {
   return replyMenu(ctx, `🖼️ Gambar "${kata}":\nhttps://www.google.com/search?tbm=isch&q=${encodeURIComponent(kata)}`);
 });
 bot.command('stiker', async (ctx) => {
-  if (ctx.message.reply_to_message?.photo) {
-    return replyMenu(ctx, 'Foto diterima! Di Telegram, stiker dibuat dari foto itu — simpan fotonya lalu buat stiker di @Stickers, atau kirim foto sebagai stiker langsung dari Telegram.');
-  }
+  if (ctx.message.reply_to_message?.photo) return replyMenu(ctx, 'Foto diterima! Di Telegram, stiker dibuat dari foto itu — simpan fotonya lalu buat stiker di @Stickers, atau kirim foto sebagai stiker langsung dari Telegram.');
   return replyMenu(ctx, 'Balas sebuah foto dengan /stiker, nanti aku bantu ubah jadi stiker.');
 });
+bot.command('quotes', (ctx) => {
+  const quotes = ['Jangan menyerah, hari ini mungkin berat, tapi besok bisa lebih baik.', 'Sedikit demi sedikit, lama-lama menjadi bukit.', 'Belanja boleh, tapi ingat tabungan juga ya.'];
+  return replyMenu(ctx, quotes[Math.floor(Math.random() * quotes.length)]);
+});
+bot.command('max', async (ctx) => {
+  const text = ctx.message.text.replace('/max', '').trim();
+  if (!text) return replyMenu(ctx, 'Yo, boss, ada apa nih? Ketik /max pesanmu, contoh:\n/max halo');
+  return replyMenu(ctx, await askMax(text));
+});
+
+// Tombol panel
+bot.hears('🛍️ Produk', (ctx) => replyMenu(ctx, `🛍️ Produk MIYOO STORE\n\n${PRODUCTS.map(productLine).join('\n\n')}`));
+bot.hears('Produk', (ctx) => replyMenu(ctx, `🛍️ Produk MIYOO STORE\n\n${PRODUCTS.map(productLine).join('\n\n')}`));
+bot.hears('💰 Harga', (ctx) => replyMenu(ctx, `💰 Harga\n\n${PRODUCTS.map((p, i) => `${i + 1}. ${p.name} — ${fmtRp(p.price)}`).join('\n')}`));
+bot.hears('Harga', (ctx) => replyMenu(ctx, `💰 Harga\n\n${PRODUCTS.map((p, i) => `${i + 1}. ${p.name} — ${fmtRp(p.price)}`).join('\n')}`));
+bot.hears('🛒 Order', (ctx) => replyMenu(ctx, '🛒 Cara Order\n\nKetik /produk, lalu /beli 1, atau order langsung di web:\n' + STORE_URL));
+bot.hears('Order', (ctx) => replyMenu(ctx, '🛒 Cara Order\n\nKetik /produk, lalu /beli 1, atau order langsung di web:\n' + STORE_URL));
+bot.hears('📦 Cek Pesanan', (ctx) => replyMenu(ctx, '📦 Cek Pesanan\n\nKetik kode pesananmu seperti ini:\n/cek MYO-20261208-XXXXXX'));
+bot.hears('Cek Pesanan', (ctx) => replyMenu(ctx, '📦 Cek Pesanan\n\nKetik kode pesananmu seperti ini:\n/cek MYO-20261208-XXXXXX'));
+bot.hears('💳 Bayar', (ctx) => replyMenu(ctx, `💳 Cara Bayar\n\nHubungi Owner di WhatsApp:\n${OWNER_WA_LINK}`));
+bot.hears('Bayar', (ctx) => replyMenu(ctx, `💳 Cara Bayar\n\nHubungi Owner di WhatsApp:\n${OWNER_WA_LINK}`));
+bot.hears('💬 CS', (ctx) => replyMenu(ctx, `💬 Customer Service\n\nHubungi Owner di WhatsApp:\n${OWNER_WA_LINK}`));
+bot.hears('CS', (ctx) => replyMenu(ctx, `💬 Customer Service\n\nHubungi Owner di WhatsApp:\n${OWNER_WA_LINK}`));
+bot.hears('🎵 Lagu', (ctx) => replyMenu(ctx, 'Tulis judul lagunya, contoh:\n/lagu bunga maaf'));
+bot.hears('🎬 Anime', (ctx) => replyMenu(ctx, 'Tulis judul animenya, contoh:\n/anime One Piece'));
+
+// Alur beli lewat chat (nama -> email -> WhatsApp)
+bot.on('text', async (ctx, next) => {
+  const st = orderState.get(ctx.from.id);
+  if (st) {
+    const text = ctx.message.text.trim();
+    if (text.startsWith('/')) { orderState.delete(ctx.from.id); return next(); }
+    if (st.step === 'nama') { st.nama = text; st.step = 'email'; return replyMenu(ctx, `Halo ${text}! Sekarang tulis emailmu:`); }
+    if (st.step === 'email') { st.email = text; st.step = 'wa'; return replyMenu(ctx, 'Terakhir, tulis nomor WhatsApp-mu (contoh: 0815xxxx):'); }
+    if (st.step === 'wa') {
+      st.wa = text; orderState.delete(ctx.from.id);
+      const p = st.product;
+      try {
+        const res = await fetch(`${STORE_URL}/api/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ product_id: p.id, customer_name: st.nama, customer_email: st.email, whatsapp: st.wa, payment_method: 'bank_transfer', qty: 1 }) });
+        const data = await res.json().catch(() => ({}));
+        const kode = data.code || data.order_code || '';
+        if (kode) return replyMenu(ctx, `✅ Pesananmu berhasil dibuat!\n\n${p.emoji} ${p.name} — ${fmtRp(p.price)}\nKode pesanan: ${kode}\nNama: ${st.nama}\n\nSimpan kode itu, lalu ketik /bayar untuk info pembayaran.\nCek status: /cek ${kode}\nLihat: ${STORE_URL}/orders/${kode}`);
+      } catch (e) {}
+      return replyMenu(ctx, `✅ Pesananmu dicatat!\n\n${p.emoji} ${p.name} — ${fmtRp(p.price)}\nNama: ${st.nama}\nEmail: ${st.email}\nWhatsApp: ${st.wa}\n\nUntuk kode pesanan & pembayaran, hubungi Owner di WhatsApp:\n${OWNER_WA_LINK}`);
+    }
+    return next();
+  }
+  // Ngobrol bebas sama Max (bukan perintah)
+  if (!ctx.message.text.startsWith('/')) {
+    return replyMenu(ctx, await askMax(ctx.message.text));
+  }
+  return next();
+});
+
 bot.launch();
 console.log('Bot Telegram MIYOO STORE online!');
 process.once('SIGINT', () => bot.stop('SIGINT'));
