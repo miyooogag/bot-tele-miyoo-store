@@ -206,9 +206,14 @@ bot.command('jodoh', (ctx) => {
   const msg = persen >= 90 ? 'Cocok banget, gas jadian!' : persen >= 75 ? 'Cocok nih, lanjut PDKT!' : 'Hmm, masih perlu PDKT dulu nih.';
   return replyMenu(ctx, `💘 Jodoh: ${names.join(' ❤️ ')}\n\nKecocokan: ${persen}%\n${msg}\n\nIni cuma buat seru-seruan saja ya.`);
 });
-bot.command('gambar', (ctx) => {
+bot.command('gambar', async (ctx) => {
   const kata = ctx.message.text.split(' ').slice(1).join(' ');
   if (!kata) return replyMenu(ctx, 'Tulis katanya, contoh:\n/gambar kelinci');
+  // Kirim gambar langsung, bukan hanya link — pakai LoremFlickr (gambar gratis)
+  try {
+    await ctx.replyWithPhoto({ url: `https://loremflickr.com/640/480/${encodeURIComponent(kata)}` }, { caption: `🖼️ Gambar "${kata}"` });
+    return;
+  } catch (e) {}
   return replyMenu(ctx, `🖼️ Gambar "${kata}":\nhttps://www.google.com/search?tbm=isch&q=${encodeURIComponent(kata)}`);
 });
 bot.command('stiker', async (ctx) => {
