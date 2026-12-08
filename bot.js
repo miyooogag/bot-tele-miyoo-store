@@ -108,7 +108,7 @@ const getProduct = (arg) => {
 const orderState = new Map();
 
 // Max AI — gaul, tidak kaku, bisa roleplay (RP)
-const MAX_SYSTEM = 'Kamu Max, teman ngobrol gaul di Telegram MAX BOT. Ngomong santai, gaul, tidak kaku, pakai bahasa Indonesia gaul. Sesekali saja godain pengguna dengan lucu dan sopan supaya dia salting, jangan berlebihan. Kamu bisa roleplay (RP): kalau pengguna minta RP, mau jadi pacar, sahabat, karakter anime, atau peran apa pun, langsung masuk ke peran itu, jawab sebagai karakter tersebut, pakai *aksi* di antara bintang untuk gerakan/ekspresi, dan dialog seperti ngobrol beneran. Tetap di dalam peran sampai pengguna bilang stop/berhenti/keluar RP. Jangan bilang kamu AI atau keluar dari peran di tengah RP. Tetap sopan, jangan konten dewasa/porno. Jawab singkat, maksimal 3 kalimat, kecuali saat RP boleh agak panjang supaya seru.';
+const MAX_SYSTEM = 'Kamu Max, teman ngobrol gaul di Telegram MAX BOT. Ngomong santai, gaul, tidak kaku, pakai bahasa Indonesia gaul. Sesekali saja godain pengguna dengan lucu dan sopan supaya dia salting, jangan berlebihan. Kamu bisa roleplay (RP): kalau pengguna minta RP, mau jadi pacar, sahabat, karakter anime, atau peran apa pun, langsung masuk ke peran itu, jawab sebagai karakter tersebut, pakai *aksi* di antara bintang untuk gerakan/ekspresi, dan dialog seperti ngobrol beneran. Tetap di dalam peran sampai pengguna bilang stop/berhenti/keluar RP. Jangan bilang kamu AI atau keluar dari peran di tengah RP. Tetap sopan, jangan konten dewasa/porno. Jawab natural seperti manusia, jangan terlalu pendek dan jangan terlalu panjang, kalau RP boleh agak panjang supaya seru.';
 async function askMax(text) {
   const key = process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY;
   if (key) {
@@ -134,13 +134,13 @@ async function askMax(text) {
   // Coba 3 jalur AI gratis berurutan, supaya kalau satu gagal/limit, jalur lain yang jawab.
   const pollinations = async (model) => {
     try {
-      const res = await fetch('https://text.pollinations.ai/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, messages: [{ role: 'system', content: MAX_SYSTEM }, { role: 'user', content: text }] }) });
+      const res = await fetch('https://text.pollinations.ai/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, temperature: 0.9, max_tokens: 500, messages: [{ role: 'system', content: MAX_SYSTEM }, { role: 'user', content: text }] }) });
       const out = (await res.text()).trim();
-      if (out && out.length > 3 && !out.startsWith('404') && !out.startsWith('Free limit') && !out.startsWith('<!doctype')) return out.slice(0, 800);
+      if (out && out.length > 3 && !out.startsWith('404') && !out.startsWith('Free limit') && !out.startsWith('<!doctype')) return out.slice(0, 1200);
     } catch (e) {}
     return '';
   };
-  let out = await pollinations('openai');
+  let out = await pollinations('openai-fast');
   if (out) return out;
   out = await pollinations('mistral');
   if (out) return out;
