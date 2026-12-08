@@ -71,22 +71,19 @@ const mainKeyboard = Markup.keyboard([
 
 const replyMenu = (ctx, text) => ctx.reply(text, mainKeyboard);
 const sendWelcome = async (ctx) => {
+  // Kirim teks dulu supaya /start cepat muncul, lalu foto menyusul
+  await replyMenu(ctx, WELCOME_TEXT);
   const photoUrl = 'https://raw.githubusercontent.com/miyooogag/bot-tele-miyoo-store/main/welcome.jpg';
-  // Coba kirim foto via URL sampai 3 kali, supaya socket hang up tidak langsung gagal
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 2; i++) {
     try {
-      await ctx.replyWithPhoto({ url: photoUrl }, { caption: WELCOME_TEXT, ...mainKeyboard });
+      await ctx.replyWithPhoto({ url: photoUrl });
       return;
-    } catch (e) { console.error(`Gagal kirim foto welcome via URL (coba ${i + 1}):`, e.message); await new Promise((r) => setTimeout(r, 1000)); }
+    } catch (e) { console.error(`Gagal kirim foto welcome via URL (coba ${i + 1}):`, e.message); await new Promise((r) => setTimeout(r, 500)); }
   }
   const photo = path.join(__dirname, 'welcome.jpg');
   try {
-    if (fs.existsSync(photo)) {
-      await ctx.replyWithPhoto({ source: photo }, { caption: WELCOME_TEXT, ...mainKeyboard });
-      return;
-    }
+    if (fs.existsSync(photo)) await ctx.replyWithPhoto({ source: photo });
   } catch (e) { console.error('Gagal kirim foto welcome:', e.message); }
-  return replyMenu(ctx, WELCOME_TEXT);
 };
 const getProduct = (arg) => {
   const n = parseInt(arg, 10);
