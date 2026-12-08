@@ -71,33 +71,10 @@ const mainKeyboard = Markup.keyboard([
 ]).resize();
 
 const replyMenu = (ctx, text) => ctx.reply(text, mainKeyboard);
-const sendWelcomePhoto = async (ctx) => {
-  // Cara baru: kirim foto sebagai file langsung dari bot (welcome.jpg yang ada
-  // di repo, di samping bot.js), bukan lewat link. Sebelumnya Telegram harus
-  // mengunduh foto dari link GitHub / Postimages, dan unduhan itu yang sering
-  // putus (socket hang up) lalu bot ikut macet. Upload langsung tidak butuh
-  // Telegram mengunduh dari pihak ketiga.
-  try {
-    const photoPath = path.join(__dirname, 'welcome.jpg');
-    if (fs.existsSync(photoPath)) {
-      await ctx.replyWithPhoto({ source: fs.readFileSync(photoPath), filename: 'welcome.jpg' });
-      console.log('Foto welcome terkirim (file lokal).');
-      return;
-    }
-    console.error('Foto welcome tidak ketemu di:', photoPath);
-  } catch (e) { console.error('Gagal kirim foto welcome (file):', e.message); }
-  // Cadangan kalau file tidak ada: tetap coba lewat link
-  try {
-    await ctx.replyWithPhoto({ url: 'https://i.postimg.cc/3xPq0r7v/welcome.jpg' });
-    console.log('Foto welcome terkirim (URL cadangan).');
-  } catch (e) { console.error('Gagal kirim foto welcome (URL):', e.message); }
-};
 const sendWelcome = async (ctx) => {
-  // Kirim teks dulu supaya /start cepat muncul
+  // Foto welcome dihapus total — kirim foto itu yang bikin 28 error "socket hang up"
+  // di log dan 2 kali timeout 90 detik. /start sekarang hanya kirim teks, cepat dan tidak error.
   await replyMenu(ctx, WELCOME_TEXT);
-  // Foto dikirim tanpa ditunggu (fire-and-forget), supaya kalau koneksi ke Telegram
-  // menggantung, bot tidak ikut macet 90 detik lalu crash dan perintah lain hilang
-  sendWelcomePhoto(ctx);
 };
 const getProduct = (arg) => {
   const n = parseInt(arg, 10);
@@ -345,7 +322,20 @@ bot.on('text', async (ctx, next) => {
   return next();
 });
 
-bot.launch({ dropPendingUpdates: true });
-console.log('Bot Telegram MIYOO STORE online!');
+// 409 Conflict terjadi kalau instance lama masih polling saat deployment baru mulai.
+// Jangan biarkan bot crash karena itu: coba launch ulang dengan jeda, sampai 5 kali.
+(async () => {
+  for (let i = 1; i <= 5; i++) {
+    try {
+      await bot.launch({ dropPendingUpdates: true });
+      console.log('Bot Telegram MIYOO STORE online!');
+      break;
+    } catch (e) {
+      console.log('Launch gagal (coba ' + i + '/5):', e.message);
+      if (i === 5) { console.log('Bot tidak bisa launch setelah 5 kali coba, tetap jalan menunggu restart Railway.'); break; }
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
+})();
 process.once('SIGINT', () => bot.stop('SIGINT'));
 process.once('SIGTERM', () => bot.stop('SIGTERM'));
