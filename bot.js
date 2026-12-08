@@ -18,7 +18,8 @@ const STORE_URL = 'https://miyoo-store.vercel.app';
 const OWNER_WA = '6281533278757';
 const OWNER_WA_LINK = `https://wa.me/${OWNER_WA}`;
 const ADMIN_ID = process.env.ADMIN_TELEGRAM_ID || '';
-const isAdmin = (ctx) => ADMIN_ID && String(ctx.from.id) === String(ADMIN_ID);
+const ADMIN_USERNAME = (process.env.ADMIN_TELEGRAM_USERNAME || 'Miyoooo7b').replace('@', '').toLowerCase();
+const isAdmin = (ctx) => (ADMIN_ID && String(ctx.from.id) === String(ADMIN_ID)) || (ctx.from.username && ctx.from.username.toLowerCase() === ADMIN_USERNAME);
 
 const PRODUCTS = [
   { id: '20c189f4-f0fa-4a8e-a2b5-f42d6ac034fb', slug: 'canva-invite', name: 'Canva Invite', price: 1000, desc: 'Undangan digital Canva', category: 'Digital', emoji: '🎀' },
