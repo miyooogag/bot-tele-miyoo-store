@@ -205,7 +205,8 @@ bot.command('unduh', async (ctx) => {
       return ctx.replyWithAudio({ source: buf, filename: 'lagu.mp3' }, { caption: `🎵 Audio dari: ${link}` });
     } catch (e) { continue; }
   }
-  return replyMenu(ctx, `Belum bisa unduh audio ini, coba link lain ya.\n\nKamu bisa unduh manual di sini:\n${link}`);
+  const vid = (link.match(/(?:v=|youtu\.be\/|shorts\/)([A-Za-z0-9_-]{11})/) || [])[1] || '';
+  return replyMenu(ctx, `Belum bisa unduh audio ini langsung dari bot, karena YouTube memblokir unduh langsung.\n\n🎵 Convert ke MP3 di sini, pakai link videomu:\n${vid ? `• https://ytmp3.cc/en/convert?url=https://www.youtube.com/watch?v=${vid}\n• https://www.y2mate.com/youtube/${vid}\n• https://en.savefrom.net/1-youtube-video-downloader/?url=https://www.youtube.com/watch?v=${vid}` : link}\n\nBuka salah satu link itu, pilih MP3, lalu unduh audionya.`);
 });
 bot.command('anime', (ctx) => {
   const judul = ctx.message.text.split(' ').slice(1).join(' ');
