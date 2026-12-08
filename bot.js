@@ -60,6 +60,7 @@ Bot buat main-main, seru-seruan, dan santai.
 🎵 /lagu judul — cari lagu
 🎬 /anime judul — link anime + cuplikan
 💘 /jodoh nama1 nama2 — cek jodoh
+🎭 /rp cerita — roleplay sama Max
 🤖 /max pesan — ngobrol sama Max`;
 
 const mainKeyboard = Markup.keyboard([
@@ -106,15 +107,8 @@ const getProduct = (arg) => {
 };
 const orderState = new Map();
 
-// Max AI — gaul, tidak kaku, sesekali godain sedikit (salting)
-const MAX_SYSTEM = 'Kamu Max, teman ngobrol gaul di Telegram MAX BOT. Ngomong santai, gaul, tidak kaku, pakai bahasa Indonesia gaul. Sesekali saja godain pengguna dengan lucu dan sopan supaya dia salting, jangan berlebihan. Jawab singkat, maksimal 3 kalimat, jangan formal.';
-const MAX_FALLBACK = [
-  'Yo, boss, ada apa nih? Cerita dong.',
-  'Wkwk, santai dulu, jangan panik.',
-  'Eh, kamu kok manis banget sih hari ini?',
-  'Gas, aku bantuin. Mau main apa dulu?',
-  'Jangan senyum-senyum sendiri dong, ketahuan loh.',
-];
+// Max AI — gaul, tidak kaku, bisa roleplay (RP)
+const MAX_SYSTEM = 'Kamu Max, teman ngobrol gaul di Telegram MAX BOT. Ngomong santai, gaul, tidak kaku, pakai bahasa Indonesia gaul. Sesekali saja godain pengguna dengan lucu dan sopan supaya dia salting, jangan berlebihan. Kamu bisa roleplay (RP): kalau pengguna minta RP, mau jadi pacar, sahabat, karakter anime, atau peran apa pun, langsung masuk ke peran itu, jawab sebagai karakter tersebut, pakai *aksi* di antara bintang untuk gerakan/ekspresi, dan dialog seperti ngobrol beneran. Tetap di dalam peran sampai pengguna bilang stop/berhenti/keluar RP. Jangan bilang kamu AI atau keluar dari peran di tengah RP. Tetap sopan, jangan konten dewasa/porno. Jawab singkat, maksimal 3 kalimat, kecuali saat RP boleh agak panjang supaya seru.';
 async function askMax(text) {
   const key = process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY;
   if (key) {
@@ -130,19 +124,33 @@ async function askMax(text) {
   try {
     const res = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'system', content: MAX_SYSTEM }, { role: 'user', content: text }], max_tokens: 200 }),
+      body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'system', content: MAX_SYSTEM }, { role: 'user', content: text }], max_tokens: 300 }),
     });
     const data = await res.json();
     if (data.choices?.[0]?.message?.content?.trim()) return data.choices[0].message.content.trim();
   } catch (e) {}
   }
-  // AI gratis tanpa kunci (Pollinations) — pakai POST JSON, bukan GET dengan prompt panjang di URL (itu 404)
+  // AI gratis tanpa kunci (Pollinations) — semua pesan lewat AI, tidak ada lagi jawaban template.
+  // Coba 3 jalur AI gratis berurutan, supaya kalau satu gagal/limit, jalur lain yang jawab.
+  const pollinations = async (model) => {
+    try {
+      const res = await fetch('https://text.pollinations.ai/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, messages: [{ role: 'system', content: MAX_SYSTEM }, { role: 'user', content: text }] }) });
+      const out = (await res.text()).trim();
+      if (out && out.length > 3 && !out.startsWith('404') && !out.startsWith('Free limit') && !out.startsWith('<!doctype')) return out.slice(0, 800);
+    } catch (e) {}
+    return '';
+  };
+  let out = await pollinations('openai');
+  if (out) return out;
+  out = await pollinations('mistral');
+  if (out) return out;
+  // Jalur GET singkat sebagai cadangan terakhir
   try {
-    const res = await fetch('https://text.pollinations.ai/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'openai', messages: [{ role: 'system', content: MAX_SYSTEM }, { role: 'user', content: text }] }) });
-    const out = (await res.text()).trim();
-    if (out && out.length > 3 && !out.startsWith('404') && !out.startsWith('Free limit')) return out.slice(0, 500);
+    const res = await fetch('https://text.pollinations.ai/' + encodeURIComponent(text) + '?model=openai&system=' + encodeURIComponent(MAX_SYSTEM));
+    const t = (await res.text()).trim();
+    if (t && t.length > 3 && !t.startsWith('404') && !t.startsWith('Free limit')) return t.slice(0, 800);
   } catch (e) {}
-  return MAX_FALLBACK[Math.floor(Math.random() * MAX_FALLBACK.length)];
+  return 'AI-nya lagi nggak bisa jawab sekarang, coba kirim lagi pesannya ya.';
 }
 
 const bot = new Telegraf(TOKEN);
@@ -298,6 +306,11 @@ bot.command('max', async (ctx) => {
   const text = ctx.message.text.replace('/max', '').trim();
   if (!text) return replyMenu(ctx, 'Yo, boss, ada apa nih? Ketik /max pesanmu, contoh:\n/max halo');
   return replyMenu(ctx, await askMax(text));
+});
+bot.command('rp', async (ctx) => {
+  const text = ctx.message.text.replace('/rp', '').trim();
+  if (!text) return replyMenu(ctx, 'Mau RP apa? Contoh:\n/rp kamu jadi pacarku yang manja\n/rp kita lagi di pantai pas senja\nKetik stop kalau mau keluar dari RP.');
+  return replyMenu(ctx, await askMax('Roleplay: ' + text + ' (masuk ke peran ini, jawab sebagai karakter di RP, pakai *aksi*, jangan keluar dari peran)'));
 });
 bot.command('saran', async (ctx) => {
   const text = ctx.message.text.replace('/saran', '').trim();
