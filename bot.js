@@ -41,7 +41,9 @@ Bot buat main-main, seru-seruan, dan santai.
 🤖 Ngobrol sama Max — ketik apa aja, atau /max halo
 
 Ketik /start dan pilih menunya.
-Main dulu, boss, santai saja.`;
+Main dulu, boss, santai saja.
+
+Owner: Max`;
 
 const MENU_TEXT = `🔥 MAX BOT 🔥
 
@@ -70,8 +72,11 @@ const replyMenu = (ctx, text) => ctx.reply(text, mainKeyboard);
 const sendWelcome = async (ctx) => {
   const photo = path.join(__dirname, 'welcome.jpg');
   try {
-    if (fs.existsSync(photo)) await ctx.replyWithPhoto({ source: photo });
-  } catch (e) {}
+    if (fs.existsSync(photo)) {
+      await ctx.replyWithPhoto({ source: photo }, { caption: WELCOME_TEXT, ...mainKeyboard });
+      return;
+    } else { console.error('welcome.jpg tidak ditemukan di', photo); }
+  } catch (e) { console.error('Gagal kirim foto welcome:', e.message); }
   return replyMenu(ctx, WELCOME_TEXT);
 };
 const getProduct = (arg) => {
