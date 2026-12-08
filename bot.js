@@ -80,6 +80,7 @@ Bot buat main-main, seru-seruan, dan santai.
 🎵 /lagu judul — cari lagu
 🎬 /anime judul — link anime + cuplikan
 🛠️ /tools — kompres foto, QR, ubah teks
+🎵 /mp3 — ubah voice/video jadi MP3
 💘 /jodoh nama1 nama2 — cek jodoh
 🎭 /rp cerita — roleplay sama Max
 🤖 /max pesan — ngobrol sama Max`;
@@ -764,6 +765,40 @@ bot.on('text', async (ctx, next) => {
 // 409 Conflict terjadi kalau instance lama masih polling saat deployment baru mulai.
 // Launch tidak di-await, supaya log online langsung tercetak dan retry 409 tetap jalan.
 console.log('Bot Telegram MIYOO STORE online!');
+// Menu perintah Telegram (tombol Menu di kiri bawah chat) — semua kata kunci bot.
+bot.telegram.setMyCommands([
+  { command: 'start', description: 'Mulai MAX BOT' },
+  { command: 'menu', description: 'Lihat semua menu' },
+  { command: 'produk', description: 'Daftar produk MIYOO STORE' },
+  { command: 'harga', description: 'Daftar harga produk' },
+  { command: 'beli', description: 'Beli produk (contoh: /beli 1)' },
+  { command: 'cek', description: 'Cek pesanan (contoh: /cek KODE)' },
+  { command: 'bayar', description: 'Cara bayar' },
+  { command: 'cs', description: 'Customer service' },
+  { command: 'lagu', description: 'Cari lagu (contoh: /lagu judul)' },
+  { command: 'unduh', description: 'Unduh audio dari link' },
+  { command: 'anime', description: 'Cari anime (contoh: /anime One Piece)' },
+  { command: 'gambar', description: 'Cari gambar (contoh: /gambar kucing)' },
+  { command: 'stiker', description: 'Ubah foto jadi stiker' },
+  { command: 'quotes', description: 'Kata motivasi acak' },
+  { command: 'jodoh', description: 'Cek jodoh (contoh: /jodoh nama1 nama2)' },
+  { command: 'rp', description: 'Roleplay sama Max' },
+  { command: 'max', description: 'Ngobrol sama Max' },
+  { command: 'tools', description: 'Smart Tools: teks, QR, gambar, PDF, MP3' },
+  { command: 'upper', description: 'Ubah teks JADI HURUF BESAR' },
+  { command: 'lower', description: 'Ubah teks jadi huruf kecil' },
+  { command: 'titlecase', description: 'Ubah teks Jadi Huruf Kapital' },
+  { command: 'wordcount', description: 'Hitung kata & karakter' },
+  { command: 'json', description: 'Rapikan JSON' },
+  { command: 'qr', description: 'Buat gambar QR dari teks/link' },
+  { command: 'compress', description: 'Kompres foto (balas foto)' },
+  { command: 'resize', description: 'Ubah lebar foto (balas foto)' },
+  { command: 'png', description: 'Ubah foto jadi PNG (balas foto)' },
+  { command: 'webp', description: 'Ubah foto jadi WEBP (balas foto)' },
+  { command: 'pdfinfo', description: 'Info file PDF (balas PDF)' },
+  { command: 'mp3', description: 'Ubah voice/audio/video jadi MP3' },
+  { command: 'videomp3', description: 'Ambil audio video jadi MP3' },
+]).catch((e) => console.log('Gagal set menu perintah:', e.message));
 const tryLaunch = (attempt) => {
   bot.launch({ dropPendingUpdates: true }).catch((e) => {
     console.log('Launch gagal (coba ' + attempt + '/5):', e.message);
