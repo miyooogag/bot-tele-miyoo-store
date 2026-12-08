@@ -71,19 +71,12 @@ const mainKeyboard = Markup.keyboard([
 
 const replyMenu = (ctx, text) => ctx.reply(text, mainKeyboard);
 const sendWelcome = async (ctx) => {
-  // Kirim teks dulu supaya /start cepat muncul, lalu foto menyusul
+  // Kirim teks dulu supaya /start cepat muncul
   await replyMenu(ctx, WELCOME_TEXT);
+  // Foto dikirim tanpa ditunggu (fire-and-forget), supaya kalau koneksi ke Telegram
+  // menggantung, bot tidak ikut macet 90 detik lalu crash dan perintah lain hilang
   const photoUrl = 'https://raw.githubusercontent.com/miyooogag/bot-tele-miyoo-store/main/welcome.jpg';
-  for (let i = 0; i < 2; i++) {
-    try {
-      await ctx.replyWithPhoto({ url: photoUrl });
-      return;
-    } catch (e) { console.error(`Gagal kirim foto welcome via URL (coba ${i + 1}):`, e.message); await new Promise((r) => setTimeout(r, 500)); }
-  }
-  const photo = path.join(__dirname, 'welcome.jpg');
-  try {
-    if (fs.existsSync(photo)) await ctx.replyWithPhoto({ source: photo });
-  } catch (e) { console.error('Gagal kirim foto welcome:', e.message); }
+  ctx.replyWithPhoto({ url: photoUrl }).catch((e) => console.error('Gagal kirim foto welcome:', e.message));
 };
 const getProduct = (arg) => {
   const n = parseInt(arg, 10);
