@@ -251,15 +251,113 @@ bot.command('jodoh', (ctx) => {
   const msg = persen >= 90 ? 'Cocok banget, gas jadian!' : persen >= 75 ? 'Cocok nih, lanjut PDKT!' : 'Hmm, masih perlu PDKT dulu nih.';
   return replyMenu(ctx, `💘 Jodoh: ${names.join(' ❤️ ')}\n\nKecocokan: ${persen}%\n${msg}\n\nIni cuma buat seru-seruan saja ya.`);
 });
-bot.command('gambar', async (ctx) => {
-  const kata = ctx.message.text.split(' ').slice(1).join(' ');
-  if (!kata) return replyMenu(ctx, 'Tulis katanya, contoh:\n/gambar kelinci');
-  // Pinterest tidak punya API publik gratis, jadi bot cari di Pinterest lewat link ini, lalu kirim gambarnya langsung di Telegram
-  try {
-    await ctx.replyWithPhoto({ url: `https://loremflickr.com/640/480/${encodeURIComponent(kata)}` }, { caption: `🖼️ Gambar "${kata}"\n\nLihat di Pinterest:\nhttps://www.pinterest.com/search/pins/?q=${encodeURIComponent(kata)}` });
+// ===== /gambar — pencarian gambar asli, kirim foto langsung =====
+// Penyedia (tanpa kunci, gratis):
+//  1. Openverse (api.openverse.org) — gambar CC, URL langsung, ada sumber/lisensi
+//  2. Wikimedia Commons — cadangan
+// Kalau kunci API tersedia di Railway Variables, dipakai dulu (lebih akurat):
+//  PEXELS_API_KEY, PIXABAY_API_KEY, UNSPLASH_ACCESS_KEY
+const gambarCache = new Map(); // kata -> { at, hasil: [{url, sumber, judul}] }
+const gambarState = new Map(); // userId -> { kata, halaman, hasil }
+async function cariGambarOpenverse(kata, halaman = 1) {
+  const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(kata)}&page_size=10&page=${halaman}&license_type=commercial`;
+  const res = await fetch(url, { headers: { 'User-Agent': 'MAX-BOT/1.0' }, signal: AbortSignal.timeout(10000) });
+  if (!res.ok) return [];
+  const data = await res.json();
+  return (data.results || []).map((r) => ({ url: r.url, sumber: r.foreign_landing_url ? `Openverse (${new URL(r.foreign_landing_url).hostname})` : 'Openverse', judul: r.title || '' })).filter((r) => r.url && /^https?:\/\//.test(r.url));
+}
+async function cariGambarWikimedia(kata, halaman = 1) {
+  const url = `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=${encodeURIComponent(kata)}%20filetype:bitmap&gsrnamespace=6&gsrlimit=10&gsroffset=${(halaman - 1) * 10}&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1280`;
+  const res = await fetch(url, { headers: { 'User-Agent': 'MAX-BOT/1.0' }, signal: AbortSignal.timeout(10000) });
+  if (!res.ok) return [];
+  const data = await res.json();
+  const pages = Object.values(data.query?.pages || {});
+  return pages.filter((p) => p.imageinfo?.[0]?.mime?.startsWith('image/')).map((p) => ({ url: p.imageinfo[0].thumburl || p.imageinfo[0].url, sumber: 'Wikimedia Commons', judul: p.title || '' }));
+}
+async function cariGambarBerbayar(kata) {
+  // Dipakai hanya kalau kunci API sudah diisi di Railway Variables.
+  if (process.env.PEXELS_API_KEY) {
+    try {
+      const res = await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(kata)}&per_page=10`, { headers: { Authorization: process.env.PEXELS_API_KEY }, signal: AbortSignal.timeout(10000) });
+      if (res.ok) { const d = await res.json(); return (d.photos || []).map((p) => ({ url: p.src.large, sumber: 'Pexels', judul: p.alt || '' })); }
+    } catch (e) {}
+  }
+  if (process.env.PIXABAY_API_KEY) {
+    try {
+      const res = await fetch(`https://pixabay.com/api/?key=${process.env.PIXABAY_API_KEY}&q=${encodeURIComponent(kata)}&image_type=photo&per_page=10`, { signal: AbortSignal.timeout(10000) });
+      if (res.ok) { const d = await res.json(); return (d.hits || []).map((h) => ({ url: h.largeImageURL, sumber: 'Pixabay', judul: h.tags || '' })); }
+    } catch (e) {}
+  }
+  if (process.env.UNSPLASH_ACCESS_KEY) {
+    try {
+      const res = await fetch(`https://api.unsplash.com/search/photos?query=${encodeURIComponent(kata)}&per_page=10`, { headers: { Authorization: `Client-ID ${process.env.UNSPLASH_ACCESS_KEY}` }, signal: AbortSignal.timeout(10000) });
+      if (res.ok) { const d = await res.json(); return (d.results || []).map((p) => ({ url: p.urls.regular, sumber: 'Unsplash', judul: p.alt_description || '' })); }
+    } catch (e) {}
+  }
+  return [];
+}
+async function cariGambar(kata, halaman = 1) {
+  const cacheKey = kata.toLowerCase() + '|' + halaman;
+  const cached = gambarCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.hasil;
+  let hasil = await cariGambarBerbayar(kata);
+  if (!hasil.length) hasil = await cariGambarOpenverse(kata, halaman);
+  if (!hasil.length) hasil = await cariGambarWikimedia(kata, halaman);
+  // Validasi: hanya URL gambar, dedupe, buang yang jelas bukan gambar
+  const seen = new Set();
+  hasil = hasil.filter((r) => {
+    if (!r.url || seen.has(r.url)) return false;
+    if (!/\.(jpe?g|png|webp|gif)(\?|$)/i.test(r.url) && !/images\.pexels\.com|images\.unsplash\.com|upload\.wikimedia\.org|live\.staticflickr\.com|images\.openverse\.org/i.test(r.url)) return false;
+    seen.add(r.url); return true;
+  }).slice(0, 5);
+  gambarCache.set(cacheKey, { at: Date.now(), hasil });
+  return hasil;
+}
+async function kirimGambar(ctx, kata, halaman = 1) {
+  const hasil = await cariGambar(kata, halaman);
+  if (!hasil.length) {
+    await replyMenu(ctx, `😕 Tidak ketemu gambar untuk "${kata}".\nCoba kata lain, contoh:\n/gambar kucing lucu\n/gambar sunset anime`);
     return;
-  } catch (e) {}
-  return replyMenu(ctx, `🖼️ Gambar "${kata}":\nhttps://www.pinterest.com/search/pins/?q=${encodeURIComponent(kata)}`);
+  }
+  gambarState.set(ctx.from.id, { kata, halaman, hasil });
+  // Kirim sebagai album (media group) max 5 foto, foto pertama bawa caption
+  const media = hasil.map((r, i) => ({ type: 'photo', media: r.url, caption: i === 0 ? `🖼️ HASIL PENCARIAN GAMBAR\n\nKata kunci: ${kata}\n📌 Sumber: ${r.sumber}` : undefined }));
+  try {
+    await ctx.replyWithMediaGroup(media);
+  } catch (e) {
+    // Album gagal (satu URL bermasalah) — kirim satu per satu, lewati yang gagal
+    let terkirim = 0;
+    for (const [i, r] of hasil.entries()) {
+      try {
+        await ctx.replyWithPhoto({ url: r.url }, { caption: i === 0 ? `🖼️ HASIL PENCARIAN GAMBAR\n\nKata kunci: ${kata}\n📌 Sumber: ${r.sumber}` : `📌 Sumber: ${r.sumber}` });
+        terkirim++;
+      } catch (err) { continue; }
+    }
+    if (!terkirim) { await replyMenu(ctx, `😕 Gambar untuk "${kata}" gagal dikirim, server gambarnya tidak bisa diakses. Coba kata lain ya.`); return; }
+  }
+  await ctx.reply('Mau lanjut?', { reply_markup: { inline_keyboard: [[{ text: '🔄 Cari Lagi', callback_data: 'gambar_lagi' }, { text: '➡️ Gambar Selanjutnya', callback_data: 'gambar_next' }], [{ text: '🔎 Pencarian Baru', callback_data: 'gambar_baru' }]] } });
+}
+bot.command('gambar', async (ctx) => {
+  const kata = ctx.message.text.split(' ').slice(1).join(' ').trim();
+  if (!kata) return replyMenu(ctx, 'Tulis katanya, contoh:\n/gambar kucing lucu\n/gambar anime sad\n/gambar sunset anime');
+  await ctx.reply(`🔎 Sedang mencari gambar "${kata}"...`);
+  await kirimGambar(ctx, kata, 1);
+});
+bot.action('gambar_lagi', async (ctx) => {
+  const st = gambarState.get(ctx.from.id);
+  if (!st) return ctx.answerCbQuery('Ketik /gambar kata dulu ya.');
+  await ctx.answerCbQuery('Mencari lagi...');
+  await kirimGambar(ctx, st.kata, st.halaman + 1);
+});
+bot.action('gambar_next', async (ctx) => {
+  const st = gambarState.get(ctx.from.id);
+  if (!st) return ctx.answerCbQuery('Ketik /gambar kata dulu ya.');
+  await ctx.answerCbQuery('Gambar selanjutnya...');
+  await kirimGambar(ctx, st.kata, st.halaman + 1);
+});
+bot.action('gambar_baru', async (ctx) => {
+  await ctx.answerCbQuery();
+  await ctx.reply('Tulis pencarian barumu, contoh:\n/gambar kucing lucu');
 });
 bot.command('stiker', async (ctx) => {
   const photo = ctx.message.reply_to_message?.photo;
