@@ -75,7 +75,7 @@ const sendWelcome = async (ctx) => {
   await replyMenu(ctx, WELCOME_TEXT);
   // Foto dikirim tanpa ditunggu (fire-and-forget), supaya kalau koneksi ke Telegram
   // menggantung, bot tidak ikut macet 90 detik lalu crash dan perintah lain hilang
-  const photoUrl = 'https://raw.githubusercontent.com/miyooogag/bot-tele-miyoo-store/main/welcome.jpg';
+  const photoUrl = 'https://i.postimg.cc/3xPq0r7v/welcome.jpg';
   ctx.replyWithPhoto({ url: photoUrl }).catch((e) => console.error('Gagal kirim foto welcome:', e.message));
 };
 const getProduct = (arg) => {
