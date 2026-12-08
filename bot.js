@@ -70,12 +70,17 @@ const mainKeyboard = Markup.keyboard([
 
 const replyMenu = (ctx, text) => ctx.reply(text, mainKeyboard);
 const sendWelcome = async (ctx) => {
+  const photoUrl = 'https://raw.githubusercontent.com/miyooogag/bot-tele-miyoo-store/main/welcome.jpg';
+  try {
+    await ctx.replyWithPhoto({ url: photoUrl }, { caption: WELCOME_TEXT, ...mainKeyboard });
+    return;
+  } catch (e) { console.error('Gagal kirim foto welcome via URL:', e.message); }
   const photo = path.join(__dirname, 'welcome.jpg');
   try {
     if (fs.existsSync(photo)) {
       await ctx.replyWithPhoto({ source: photo }, { caption: WELCOME_TEXT, ...mainKeyboard });
       return;
-    } else { console.error('welcome.jpg tidak ditemukan di', photo); }
+    }
   } catch (e) { console.error('Gagal kirim foto welcome:', e.message); }
   return replyMenu(ctx, WELCOME_TEXT);
 };
@@ -226,7 +231,7 @@ bot.command('stiker', async (ctx) => {
   return replyMenu(ctx, 'Balas sebuah foto dengan /stiker, nanti aku bantu ubah jadi stiker.');
 });
 bot.command('quotes', (ctx) => {
-  const quotes = ['Jangan menyerah, hari ini mungkin berat, tapi besok bisa lebih baik.', 'Sedikit demi sedikit, lama-lama menjadi bukit.', 'Belanja boleh, tapi ingat tabungan juga ya.'];
+  const quotes = ['Jangan menyerah, hari ini mungkin berat, tapi besok bisa lebih baik.', 'Sedikit demi sedikit, lama-lama menjadi bukit.', 'Belanja boleh, tapi ingat tabungan juga ya.', 'Gagal itu bukan akhir, itu awal dari cerita yang lebih keren.', 'Kamu lebih kuat dari yang kamu kira, boss.', 'Mimpi tidak akan tercapai kalau cuma dipikirin, gas kerjain.', 'Hari ini capek, besok bangga. Tetap jalan.', 'Jangan bandingkan dirimu dengan orang lain, kamu punya jalan sendiri.', 'Santai saja, semua ada waktunya.', 'Kecil-kecil jadi besar, yang penting konsisten.', 'Kalau lelah, istirahat. Kalau menyerah, jangan.', 'Kamu tidak harus sempurna, cukup terus bergerak.', 'Rezeki tidak akan tertukar, tenang saja.', 'Jangan takut mulai dari nol, semua orang pernah di sana.', 'Hari yang baik dimulai dari pikiran yang baik.', 'Kamu pantas dapat yang terbaik, jangan terima yang biasa saja.', 'Senyum dulu, masalah belakangan.', 'Fokus ke proses, hasil akan mengikuti.', 'Jangan lupa bersyukur, hari ini kamu masih bisa berjuang.', 'Max percaya sama kamu, boss.'];
   return replyMenu(ctx, quotes[Math.floor(Math.random() * quotes.length)]);
 });
 bot.command('max', async (ctx) => {
