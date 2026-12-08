@@ -9,6 +9,8 @@
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
+const { spawn } = require('child_process');
 const { Telegraf, Markup } = require('telegraf');
 const sharp = require('sharp');
 
@@ -573,11 +575,15 @@ const TOOLS_TEXT = `🛠️ SMART TOOLS
 /png — ubah foto jadi PNG
 /webp — ubah foto jadi WEBP
 
+🎵 Audio (balas voice/audio/video):
+/mp3 — ubah jadi file MP3
+/videomp3 — ambil audio dari video jadi MP3
+
 📄 PDF (balas file PDF):
 /pdfinfo — jumlah halaman & info PDF
 
-🎵 Audio/video belum tersedia di MAX BOT:
-/mp3, /videomp3 dan /transcribe butuh ffmpeg & kunci OpenAI di server.`;
+🎵 Transkrip suara belum tersedia di MAX BOT:
+/transcribe butuh kunci OpenAI di server.`;
 async function unduhFotoBalasan(ctx) {
   const photo = ctx.message.reply_to_message?.photo;
   if (!photo) return null;
@@ -636,7 +642,41 @@ bot.command('pdfinfo', async (ctx) => {
     return replyMenu(ctx, info);
   } catch (e) { return replyMenu(ctx, 'Gagal membaca PDF, coba file lain ya.'); }
 });
-bot.command(['mp3', 'videomp3', 'transcribe'], (ctx) => replyMenu(ctx, 'Fitur ini belum tersedia di MAX BOT, karena server bot tidak punya ffmpeg dan kunci OpenAI. Yang sudah bisa: /tools untuk lihat daftar tools yang jalan.'));
+// Konversi audio/video jadi MP3 pakai ffmpeg (Dockerfile sudah install ffmpeg)
+async function ubahJadiMp3(ctx, file) {
+  if (!file) return replyMenu(ctx, 'Balas voice, audio, atau video dengan perintah ini.');
+  if ((file.file_size || 0) > 18 * 1024 * 1024) return replyMenu(ctx, 'Filenya terlalu besar (maksimal 18 MB).');
+  await replyMenu(ctx, '🎵 Lagi ubah jadi MP3, tunggu sebentar ya...');
+  const ext = (file.mime_type || '').includes('ogg') ? 'ogg' : (file.mime_type || '').includes('mp4') || file.file_name?.endsWith('.mp4') ? 'mp4' : (file.file_name?.split('.').pop() || 'bin');
+  const id = Date.now().toString(36);
+  const input = path.join(os.tmpdir(), `maxbot-in-${id}.${ext}`);
+  const output = path.join(os.tmpdir(), `maxbot-out-${id}.mp3`);
+  try {
+    const fileLink = await ctx.telegram.getFileLink(file.file_id);
+    const res = await fetch(fileLink.href);
+    fs.writeFileSync(input, Buffer.from(await res.arrayBuffer()));
+    await new Promise((resolve, reject) => {
+      const p = spawn('ffmpeg', ['-y', '-i', input, '-vn', '-codec:a', 'libmp3lame', '-q:a', '4', output]);
+      p.on('error', reject);
+      p.on('close', (code) => (code === 0 ? resolve() : reject(new Error('ffmpeg exit ' + code))));
+    });
+    await ctx.replyWithAudio({ source: fs.createReadStream(output), filename: 'audio.mp3' }, { caption: '🎵 Sudah jadi MP3!' });
+  } catch (e) {
+    console.error('Gagal ubah MP3:', e.message);
+    await replyMenu(ctx, 'Maaf, gagal ubah jadi MP3. Coba file lain ya.');
+  } finally {
+    [input, output].forEach((f) => { try { fs.unlinkSync(f); } catch (e) {} });
+  }
+}
+bot.command('mp3', async (ctx) => {
+  const m = ctx.message.reply_to_message;
+  await ubahJadiMp3(ctx, m?.voice || m?.audio || m?.video);
+});
+bot.command('videomp3', async (ctx) => {
+  const m = ctx.message.reply_to_message;
+  await ubahJadiMp3(ctx, m?.video || m?.audio || m?.voice);
+});
+bot.command('transcribe', (ctx) => replyMenu(ctx, 'Fitur transkrip suara belum tersedia di MAX BOT, karena butuh kunci OpenAI di server. Yang sudah bisa: /tools untuk lihat daftar tools yang jalan.'));
 bot.command('quotes', (ctx) => {
   const quotes = ['Jangan menyerah, hari ini mungkin berat, tapi besok bisa lebih baik.', 'Sedikit demi sedikit, lama-lama menjadi bukit.', 'Belanja boleh, tapi ingat tabungan juga ya.', 'Gagal itu bukan akhir, itu awal dari cerita yang lebih keren.', 'Kamu lebih kuat dari yang kamu kira, boss.', 'Mimpi tidak akan tercapai kalau cuma dipikirin, gas kerjain.', 'Hari ini capek, besok bangga. Tetap jalan.', 'Jangan bandingkan dirimu dengan orang lain, kamu punya jalan sendiri.', 'Santai saja, semua ada waktunya.', 'Kecil-kecil jadi besar, yang penting konsisten.', 'Kalau lelah, istirahat. Kalau menyerah, jangan.', 'Kamu tidak harus sempurna, cukup terus bergerak.', 'Rezeki tidak akan tertukar, tenang saja.', 'Jangan takut mulai dari nol, semua orang pernah di sana.', 'Hari yang baik dimulai dari pikiran yang baik.', 'Kamu pantas dapat yang terbaik, jangan terima yang biasa saja.', 'Senyum dulu, masalah belakangan.', 'Fokus ke proses, hasil akan mengikuti.', 'Jangan lupa bersyukur, hari ini kamu masih bisa berjuang.', 'Max percaya sama kamu, boss.'];
   return replyMenu(ctx, quotes[Math.floor(Math.random() * quotes.length)]);
