@@ -136,11 +136,11 @@ async function askMax(text) {
     if (data.choices?.[0]?.message?.content?.trim()) return data.choices[0].message.content.trim();
   } catch (e) {}
   }
-  // AI gratis tanpa kunci (Pollinations) — supaya Max tetap bisa jawab pakai AI beneran tanpa API key
+  // AI gratis tanpa kunci (Pollinations) — pakai POST JSON, bukan GET dengan prompt panjang di URL (itu 404)
   try {
-    const res = await fetch('https://text.pollinations.ai/' + encodeURIComponent(MAX_SYSTEM + '\n\nPengguna: ' + text));
+    const res = await fetch('https://text.pollinations.ai/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'openai', messages: [{ role: 'system', content: MAX_SYSTEM }, { role: 'user', content: text }] }) });
     const out = (await res.text()).trim();
-    if (out && out.length > 3) return out.slice(0, 500);
+    if (out && out.length > 3 && !out.startsWith('404') && !out.startsWith('Free limit')) return out.slice(0, 500);
   } catch (e) {}
   return MAX_FALLBACK[Math.floor(Math.random() * MAX_FALLBACK.length)];
 }
