@@ -71,6 +71,11 @@ const mainKeyboard = Markup.keyboard([
 
 const replyMenu = (ctx, text) => ctx.reply(text, mainKeyboard);
 const sendWelcomePhoto = async (ctx) => {
+  // Cara baru: kirim foto sebagai file langsung dari bot (welcome.jpg yang ada
+  // di repo, di samping bot.js), bukan lewat link. Sebelumnya Telegram harus
+  // mengunduh foto dari link GitHub / Postimages, dan unduhan itu yang sering
+  // putus (socket hang up) lalu bot ikut macet. Upload langsung tidak butuh
+  // Telegram mengunduh dari pihak ketiga.
   try {
     const photoPath = path.join(__dirname, 'welcome.jpg');
     if (fs.existsSync(photoPath)) {
@@ -80,13 +85,17 @@ const sendWelcomePhoto = async (ctx) => {
     }
     console.error('Foto welcome tidak ketemu di:', photoPath);
   } catch (e) { console.error('Gagal kirim foto welcome (file):', e.message); }
+  // Cadangan kalau file tidak ada: tetap coba lewat link
   try {
     await ctx.replyWithPhoto({ url: 'https://i.postimg.cc/3xPq0r7v/welcome.jpg' });
     console.log('Foto welcome terkirim (URL cadangan).');
   } catch (e) { console.error('Gagal kirim foto welcome (URL):', e.message); }
 };
 const sendWelcome = async (ctx) => {
+  // Kirim teks dulu supaya /start cepat muncul
   await replyMenu(ctx, WELCOME_TEXT);
+  // Foto dikirim tanpa ditunggu (fire-and-forget), supaya kalau koneksi ke Telegram
+  // menggantung, bot tidak ikut macet 90 detik lalu crash dan perintah lain hilang
   sendWelcomePhoto(ctx);
 };
 const getProduct = (arg) => {
@@ -96,6 +105,8 @@ const getProduct = (arg) => {
   return PRODUCTS.find((p) => p.slug === s || p.name.toLowerCase().includes(s));
 };
 const orderState = new Map();
+
+// Max AI — gaul, tidak kaku, sesekali godain sedikit (salting)
 const MAX_SYSTEM = 'Kamu Max, teman ngobrol gaul di Telegram MAX BOT. Ngomong santai, gaul, tidak kaku, pakai bahasa Indonesia gaul. Sesekali saja godain pengguna dengan lucu dan sopan supaya dia salting, jangan berlebihan. Jawab singkat, maksimal 3 kalimat, jangan formal.';
 const MAX_FALLBACK = [
   'Yo, boss, ada apa nih? Cerita dong.',
@@ -107,6 +118,7 @@ const MAX_FALLBACK = [
 async function askMax(text) {
   const key = process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY;
   if (!key) return MAX_FALLBACK[Math.floor(Math.random() * MAX_FALLBACK.length)];
+  // Gemini (kunci gratis dari Google AI Studio, diawali AIza) — dipakai dulu kalau kuncinya Gemini
   if (key.startsWith('AIza')) {
     try {
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: MAX_SYSTEM + '\n\nPengguna: ' + text }] }] }) });
@@ -130,6 +142,7 @@ bot.start((ctx) => sendWelcome(ctx));
 bot.command('menu', (ctx) => replyMenu(ctx, MENU_TEXT));
 bot.command('bantuan', (ctx) => replyMenu(ctx, MENU_TEXT));
 bot.command('help', (ctx) => replyMenu(ctx, MENU_TEXT));
+
 bot.command('produk', (ctx) => replyMenu(ctx, `🛍️ Produk MIYOO STORE\n\n${PRODUCTS.map(productLine).join('\n\n')}\n\nKetik /detail 1 atau /beli 1\nBuka web: ${STORE_URL}`));
 bot.command('harga', (ctx) => replyMenu(ctx, `💰 Harga\n\n${PRODUCTS.map((p, i) => `${i + 1}. ${p.name} — ${fmtRp(p.price)}`).join('\n')}\n\nBeli di: ${STORE_URL}`));
 bot.command('kategori', (ctx) => replyMenu(ctx, `📂 Kategori\n\n${[...new Set(PRODUCTS.map((p) => p.category))].map((c) => `• ${c} — ${PRODUCTS.filter((p) => p.category === c).length} produk`).join('\n')}\n\nKetik /produk untuk lihat semua produk.`));
@@ -138,6 +151,7 @@ bot.command('bayar', (ctx) => replyMenu(ctx, `💳 Cara Bayar\n\nPembayaran via 
 bot.command('cs', (ctx) => replyMenu(ctx, `💬 Customer Service\n\nHubungi Owner MIYOO STORE di WhatsApp:\n${OWNER_WA_LINK}\n\nAtau buka web toko:\n${STORE_URL}`));
 bot.command('cekpesanan', (ctx) => replyMenu(ctx, '📦 Cek Pesanan\n\nKetik kode pesananmu seperti ini:\n/cek MYO-20261208-XXXXXX'));
 bot.command('toko', (ctx) => replyMenu(ctx, `🛍️ MIYOO STORE\n${STORE_URL}`));
+
 bot.command('cari', (ctx) => {
   const q = ctx.message.text.split(' ').slice(1).join(' ').toLowerCase();
   if (!q) return replyMenu(ctx, 'Tulis katanya, contoh:\n/cari canva');
@@ -161,6 +175,8 @@ bot.command('cek', async (ctx) => {
   if (!kode) return replyMenu(ctx, 'Tulis kodenya, contoh:\n/cek MYO-20261208-XXXXXX');
   return replyMenu(ctx, `📦 Pesanan ${kode}\n\nLihat status lengkapnya di sini:\n${STORE_URL}/orders/${kode}`);
 });
+
+// Admin saja: tambah / hapus / edit produk
 bot.command('tambahproduk', (ctx) => {
   if (!isAdmin(ctx)) return replyMenu(ctx, 'Perintah ini hanya untuk admin.');
   const parts = ctx.message.text.replace('/tambahproduk', '').trim().split('|').map((s) => s.trim());
@@ -181,16 +197,29 @@ bot.command('editproduk', (ctx) => {
   if (!isAdmin(ctx)) return replyMenu(ctx, 'Perintah ini hanya untuk admin.');
   return replyMenu(ctx, 'Formatnya:\n/editproduk nomor | Nama Baru | Harga Baru\n\nContoh:\n/editproduk 1 | Canva Invite | 1000');
 });
-bot.command('lagu', (ctx) => {
+
+// Lagu, unduh, anime, jodoh, gambar, stiker, quotes, Max
+async function findYoutubeVideo(q) {
+  try {
+    const res = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    const html = await res.text();
+    const m = html.match(/"videoId":"([A-Za-z0-9_-]{11})"/);
+    return m ? m[1] : '';
+  } catch (e) { return ''; }
+}
+bot.command('lagu', async (ctx) => {
   const judul = ctx.message.text.split(' ').slice(1).join(' ');
   if (!judul) return replyMenu(ctx, 'Tulis judul lagunya, contoh:\n/lagu bunga maaf');
   const q = encodeURIComponent(judul);
+  const vid = await findYoutubeVideo(judul);
+  if (vid) return replyMenu(ctx, `🎵 Lagu: ${judul}\n\n▶️ Putar videonya di sini:\nhttps://www.youtube.com/watch?v=${vid}\n\nSpotify: https://open.spotify.com/search/${q}\n\nMau unduh audionya? Ketik /unduh https://www.youtube.com/watch?v=${vid}`);
   return replyMenu(ctx, `🎵 Lagu: ${judul}\n\nYouTube: https://www.youtube.com/results?search_query=${q}\nSpotify: https://open.spotify.com/search/${q}\n\nMau unduh audionya? Ketik /unduh link YouTube-nya.`);
 });
 bot.command('unduh', async (ctx) => {
   const link = ctx.message.text.split(' ')[1];
   if (!link) return replyMenu(ctx, 'Tulis link-nya, contoh:\n/unduh https://www.youtube.com/watch?v=xxxxx');
   await replyMenu(ctx, '📥 Lagi unduh audionya, tunggu sebentar ya...');
+  // Cobalt API yang benar: /api/json, coba beberapa instance sampai ada yang berhasil
   const instances = ['https://api.cobalt.tools/api/json', 'https://co.api.cobalt.tools/api/json', 'https://api.cobalt.tools/'];
   for (const api of instances) {
     try {
@@ -198,6 +227,7 @@ bot.command('unduh', async (ctx) => {
       const data = await res.json().catch(() => ({}));
       const audioUrl = data.url || data.picker?.[0]?.url;
       if (!audioUrl) continue;
+      // Unduh audionya dulu ke bot, lalu kirim sebagai file audio langsung di Telegram
       const audioRes = await fetch(audioUrl);
       if (!audioRes.ok) continue;
       const buf = Buffer.from(await audioRes.arrayBuffer());
@@ -208,10 +238,12 @@ bot.command('unduh', async (ctx) => {
   const vid = (link.match(/(?:v=|youtu\.be\/|shorts\/)([A-Za-z0-9_-]{11})/) || [])[1] || '';
   return replyMenu(ctx, `Belum bisa unduh audio ini langsung dari bot, karena YouTube memblokir unduh langsung.\n\n🎵 Convert ke MP3 di sini, pakai link videomu:\n${vid ? `• https://ytmp3.cc/en/convert?url=https://www.youtube.com/watch?v=${vid}\n• https://www.y2mate.com/youtube/${vid}\n• https://en.savefrom.net/1-youtube-video-downloader/?url=https://www.youtube.com/watch?v=${vid}` : link}\n\nBuka salah satu link itu, pilih MP3, lalu unduh audionya.`);
 });
-bot.command('anime', (ctx) => {
+bot.command('anime', async (ctx) => {
   const judul = ctx.message.text.split(' ').slice(1).join(' ');
   if (!judul) return replyMenu(ctx, 'Tulis judul animenya, contoh:\n/anime One Piece');
   const q = encodeURIComponent(judul);
+  const vid = await findYoutubeVideo(judul + ' episode full Muse Asia');
+  if (vid) return replyMenu(ctx, `🎬 Anime: ${judul}\n\n▶️ Tonton langsung videonya di sini (gratis):\nhttps://www.youtube.com/watch?v=${vid}\n\nTrailer:\nhttps://www.youtube.com/results?search_query=${q}+trailer\n\nInfo: https://myanimelist.net/anime.php?q=${q}`);
   return replyMenu(ctx, `🎬 Anime: ${judul}\n\n▶️ Tonton langsung videonya di sini (gratis):\nhttps://www.youtube.com/results?search_query=${q}+episode+full+Muse+Asia\n\nTrailer:\nhttps://www.youtube.com/results?search_query=${q}+trailer\n\nInfo: https://myanimelist.net/anime.php?q=${q}`);
 });
 bot.command('jodoh', (ctx) => {
@@ -224,6 +256,7 @@ bot.command('jodoh', (ctx) => {
 bot.command('gambar', async (ctx) => {
   const kata = ctx.message.text.split(' ').slice(1).join(' ');
   if (!kata) return replyMenu(ctx, 'Tulis katanya, contoh:\n/gambar kelinci');
+  // Pinterest tidak punya API publik gratis, jadi bot cari di Pinterest lewat link ini, lalu kirim gambarnya langsung di Telegram
   try {
     await ctx.replyWithPhoto({ url: `https://loremflickr.com/640/480/${encodeURIComponent(kata)}` }, { caption: `🖼️ Gambar "${kata}"\n\nLihat di Pinterest:\nhttps://www.pinterest.com/search/pins/?q=${encodeURIComponent(kata)}` });
     return;
@@ -235,6 +268,7 @@ bot.command('stiker', async (ctx) => {
   if (!photo) return replyMenu(ctx, 'Balas sebuah foto dengan /stiker, nanti aku ubah jadi stiker langsung.');
   await replyMenu(ctx, 'Lagi ubah fotomu jadi stiker, tunggu sebentar ya...');
   try {
+    // Unduh foto, ubah jadi WEBP 512x512 (format stiker Telegram), lalu kirim sebagai stiker
     const fileId = photo[photo.length - 1].file_id;
     const fileLink = await ctx.telegram.getFileLink(fileId);
     const res = await fetch(fileLink.href);
@@ -268,6 +302,8 @@ bot.command('ganggu', async (ctx) => {
   if (ADMIN_ID) { try { await bot.telegram.sendMessage(ADMIN_ID, `🔔 Ada yang ganggu kamu nih, boss!\nDari: ${ctx.from.first_name || ctx.from.username || ctx.from.id}\nPesan: ${text}`); } catch (e) {} }
   return replyMenu(ctx, '✅ Sudah digangguin Owner-nya! Tunggu dia balas ya.');
 });
+
+// Tombol panel
 bot.hears('🛍️ Produk', (ctx) => replyMenu(ctx, `🛍️ Produk MIYOO STORE\n\n${PRODUCTS.map(productLine).join('\n\n')}`));
 bot.hears('Produk', (ctx) => replyMenu(ctx, `🛍️ Produk MIYOO STORE\n\n${PRODUCTS.map(productLine).join('\n\n')}`));
 bot.hears('💰 Harga', (ctx) => replyMenu(ctx, `💰 Harga\n\n${PRODUCTS.map((p, i) => `${i + 1}. ${p.name} — ${fmtRp(p.price)}`).join('\n')}`));
@@ -282,7 +318,10 @@ bot.hears('💬 CS', (ctx) => replyMenu(ctx, `💬 Customer Service\n\nHubungi O
 bot.hears('CS', (ctx) => replyMenu(ctx, `💬 Customer Service\n\nHubungi Owner di WhatsApp:\n${OWNER_WA_LINK}`));
 bot.hears('🎵 Lagu', (ctx) => replyMenu(ctx, 'Tulis judul lagunya, contoh:\n/lagu bunga maaf'));
 bot.hears('🎬 Anime', (ctx) => replyMenu(ctx, 'Tulis judul animenya, contoh:\n/anime One Piece'));
+
+// Alur beli lewat chat (nama -> email -> WhatsApp)
 bot.on('text', async (ctx, next) => {
+  // Jam 1 pagi: kalau orang masih kirim pesan, Max suruh tidur
   const hour = new Date().getHours();
   if (hour >= 1 && hour < 5) {
     await ctx.reply('Udah jam 1, tidur sana, jangan main terus! MAX BOT mau tidur dulu, kamu juga tidur ya. Besok main lagi, boss.');
@@ -306,11 +345,13 @@ bot.on('text', async (ctx, next) => {
     }
     return next();
   }
+  // Ngobrol bebas sama Max (bukan perintah)
   if (!ctx.message.text.startsWith('/')) {
     return replyMenu(ctx, await askMax(ctx.message.text));
   }
   return next();
 });
+
 bot.launch({ dropPendingUpdates: true });
 console.log('Bot Telegram MIYOO STORE online!');
 process.once('SIGINT', () => bot.stop('SIGINT'));
