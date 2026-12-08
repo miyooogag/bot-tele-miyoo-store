@@ -233,6 +233,11 @@ bot.hears('🎬 Anime', (ctx) => replyMenu(ctx, 'Tulis judul animenya, contoh:\n
 
 // Alur beli lewat chat (nama -> email -> WhatsApp)
 bot.on('text', async (ctx, next) => {
+  // Jam 1 pagi: kalau orang masih kirim pesan, Max suruh tidur
+  const hour = new Date().getHours();
+  if (hour >= 1 && hour < 5) {
+    await ctx.reply('Udah jam 1, tidur sana, jangan main terus! MAX BOT mau tidur dulu, kamu juga tidur ya. Besok main lagi, boss.');
+  }
   const st = orderState.get(ctx.from.id);
   if (st) {
     const text = ctx.message.text.trim();
