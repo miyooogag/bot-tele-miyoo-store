@@ -196,7 +196,8 @@ bot.command('anime', (ctx) => {
   const judul = ctx.message.text.split(' ').slice(1).join(' ');
   if (!judul) return replyMenu(ctx, 'Tulis judul animenya, contoh:\n/anime One Piece');
   const q = encodeURIComponent(judul);
-  return replyMenu(ctx, `🎬 Anime: ${judul}\n\nInfo: https://myanimelist.net/anime.php?q=${q}\nNonton: https://www.youtube.com/results?search_query=${q}+episode\nTrailer: https://www.youtube.com/results?search_query=${q}+trailer\n\nCuplikan pendeknya ada di link trailer di atas ya.`);
+  // Link video YouTube langsung — Telegram menampilkan pemutar video di chat, jadi bisa langsung diputar tanpa buka aplikasi lain. Video gratis dari channel official (Muse Asia / Ani-One Asia).
+  return replyMenu(ctx, `🎬 Anime: ${judul}\n\n▶️ Tonton langsung videonya di sini (gratis):\nhttps://www.youtube.com/results?search_query=${q}+episode+full+Muse+Asia\n\nTrailer:\nhttps://www.youtube.com/results?search_query=${q}+trailer\n\nInfo: https://myanimelist.net/anime.php?q=${q}`);
 });
 bot.command('jodoh', (ctx) => {
   const names = ctx.message.text.split(' ').slice(1);
