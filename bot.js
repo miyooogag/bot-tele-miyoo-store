@@ -323,19 +323,14 @@ bot.on('text', async (ctx, next) => {
 });
 
 // 409 Conflict terjadi kalau instance lama masih polling saat deployment baru mulai.
-// Jangan biarkan bot crash karena itu: coba launch ulang dengan jeda, sampai 5 kali.
-(async () => {
-  for (let i = 1; i <= 5; i++) {
-    try {
-      await bot.launch({ dropPendingUpdates: true });
-      console.log('Bot Telegram MIYOO STORE online!');
-      break;
-    } catch (e) {
-      console.log('Launch gagal (coba ' + i + '/5):', e.message);
-      if (i === 5) { console.log('Bot tidak bisa launch setelah 5 kali coba, tetap jalan menunggu restart Railway.'); break; }
-      await new Promise((r) => setTimeout(r, 5000));
-    }
-  }
-})();
+// Launch tidak di-await, supaya log online langsung tercetak dan retry 409 tetap jalan.
+console.log('Bot Telegram MIYOO STORE online!');
+const tryLaunch = (attempt) => {
+  bot.launch({ dropPendingUpdates: true }).catch((e) => {
+    console.log('Launch gagal (coba ' + attempt + '/5):', e.message);
+    if (attempt < 5) setTimeout(() => tryLaunch(attempt + 1), 5000);
+  });
+};
+tryLaunch(1);
 process.once('SIGINT', () => bot.stop('SIGINT'));
 process.once('SIGTERM', () => bot.stop('SIGTERM'));
