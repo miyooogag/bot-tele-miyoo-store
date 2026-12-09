@@ -12,6 +12,7 @@ const os = require('os');
 const { spawn } = require('child_process');
 const { Telegraf, Markup } = require('telegraf');
 const sharp = require('sharp');
+const uniqueTag = require('./unique-tag');
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 if (!TOKEN) { console.error('Isi TELEGRAM_BOT_TOKEN dulu.'); process.exit(1); }
@@ -57,6 +58,7 @@ Bot buat main-main, seru-seruan, dan santai.
 💬 Kata motivasi — /quotes
 📥 Unduh lagu — /unduh link
 🎬 Anime — /anime judul
+🏷️ Unique Tag — /klaim NAMA, /gacha, /daily
 💘 Jodoh — /jodoh nama1 nama2
 
 Ketik /start dan pilih menunya.
@@ -73,12 +75,14 @@ Bot buat main-main, seru-seruan, dan santai.
 🎬 /anime judul — link anime + cuplikan
 🛠️ /tools — kompres foto, QR, ubah teks
 🎵 /mp3 — ubah voice/video jadi MP3
-💘 /jodoh nama1 nama2 — cek jodoh`;
+💘 /jodoh nama1 nama2 — cek jodoh
+🏷️ Unique Tag — /klaim NAMA, /gacha, /daily, /collection`;
 
 const mainKeyboard = Markup.keyboard([
   ['💬 CS'],
   ['🎵 Lagu', '🎬 Anime'],
   ['🛠️ Tools'],
+  ['🏷️ Unique Tag'],
 ]).resize();
 
 const replyMenu = (ctx, text) => ctx.reply(text, mainKeyboard);
@@ -620,6 +624,7 @@ bot.hears('💬 CS', (ctx) => { csState.set(ctx.from.id, true); return replyMenu
 bot.hears('CS', (ctx) => { csState.set(ctx.from.id, true); return replyMenu(ctx, `💬 Customer Service\n\nTulis keluhan atau pertanyaanmu dalam format ini:\n\nNama: (namamu)\nKode pesanan: (kalau ada, kalau tidak ada tulis -)\nPesan: (keluhan / pertanyaanmu)\n\nTulis pesanmu di chat ini, nanti langsung diteruskan ke Owner.`); });
 bot.hears('🎵 Lagu', (ctx) => replyMenu(ctx, 'Tulis judul lagunya, contoh:\n/lagu bunga maaf'));
 bot.hears('🎬 Anime', (ctx) => kirimMenuAnime(ctx));
+bot.hears('🏷️ Unique Tag', (ctx) => uniqueTag.showTagMenu(ctx));
 
 // Alur beli lewat chat (nama -> email -> WhatsApp)
 bot.on('text', async (ctx, next) => {
@@ -663,6 +668,8 @@ const supa = (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY)
   : null;
 const OWNER_IDS = new Set((process.env.OWNER_IDS || '').split(',').map((v) => Number(v.trim())).filter(Number.isSafeInteger));
 const isBotOwner = (ctx) => OWNER_IDS.has(ctx.from.id) || isAdmin(ctx);
+// ===== UNIQUE TAG — klaim hashtag global + gacha kartu, dipindah ke MAX BOT =====
+uniqueTag.setupUniqueTag(bot, supa, isBotOwner);
 const argTeks = (ctx) => ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim();
 const isGrup = (ctx) => ctx.chat && (ctx.chat.type === 'group' || ctx.chat.type === 'supergroup');
 const butuhSupa = (ctx) => { if (!supa) { ctx.reply('Fitur grup belum aktif: Supabase belum dikonfigurasi di server bot.'); return true; } return false; };
@@ -1019,6 +1026,17 @@ bot.telegram.setMyCommands([
   { command: 'stiker', description: 'Ubah foto jadi stiker' },
   { command: 'quotes', description: 'Kata motivasi acak' },
   { command: 'jodoh', description: 'Cek jodoh (contoh: /jodoh nama1 nama2)' },
+  { command: 'klaim', description: 'Klaim hashtag unik (contoh: /klaim NAMA)' },
+  { command: 'release', description: 'Lepaskan identitas hashtag' },
+  { command: 'tag', description: 'Cek hashtag & pemiliknya' },
+  { command: 'taglist', description: 'Katalog hashtag' },
+  { command: 'gacha', description: 'Summon kartu, 1 tiket gratis' },
+  { command: 'gachahelp', description: 'Lihat peluang summon' },
+  { command: 'daily', description: 'Ambil 1 tiket gratis harian' },
+  { command: 'collection', description: 'Album kartu koleksimu' },
+  { command: 'identity', description: 'Lihat identitas hashtag aktif' },
+  { command: 'stats', description: 'Statistik UNIQUE TAG' },
+  { command: 'tagadmin', description: 'Ringkasan admin (owner saja)' },
   { command: 'tools', description: 'Smart Tools: teks, QR, gambar, PDF, MP3' },
   { command: 'upper', description: 'Ubah teks JADI HURUF BESAR' },
   { command: 'lower', description: 'Ubah teks jadi huruf kecil' },

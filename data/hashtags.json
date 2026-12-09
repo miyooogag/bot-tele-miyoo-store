@@ -1,0 +1,842 @@
+[
+  {
+    "tag": "KULKASBERJALAN",
+    "emoji": "🧊",
+    "rarity": "COMMON",
+    "category": "Absurd",
+    "description": "Sedang mencari tujuan hidup."
+  },
+  {
+    "tag": "KULKASONLINE",
+    "emoji": "🥔",
+    "rarity": "COMMON",
+    "category": "Meme",
+    "description": "Aktif tapi tidak selalu membalas."
+  },
+  {
+    "tag": "KULKASNYASAR",
+    "emoji": "🦆",
+    "rarity": "COMMON",
+    "category": "Makanan",
+    "description": "Datang tanpa peta."
+  },
+  {
+    "tag": "KULKASGABUT",
+    "emoji": "🐱",
+    "rarity": "COMMON",
+    "category": "Hewan",
+    "description": "Produktif dalam rebahan."
+  },
+  {
+    "tag": "KULKASPREMIUM",
+    "emoji": "🍚",
+    "rarity": "COMMON",
+    "category": "Absurd",
+    "description": "Kualitas tinggi, fungsi misterius."
+  },
+  {
+    "tag": "KULKASLOADING",
+    "emoji": "☕",
+    "rarity": "COMMON",
+    "category": "Meme",
+    "description": "Sebentar lagi selesai, mungkin."
+  },
+  {
+    "tag": "KENTANGBERJALAN",
+    "emoji": "🩴",
+    "rarity": "COMMON",
+    "category": "Makanan",
+    "description": "Sedang mencari tujuan hidup."
+  },
+  {
+    "tag": "KENTANGONLINE",
+    "emoji": "📶",
+    "rarity": "COMMON",
+    "category": "Hewan",
+    "description": "Aktif tapi tidak selalu membalas."
+  },
+  {
+    "tag": "KENTANGNYASAR",
+    "emoji": "🖊️",
+    "rarity": "COMMON",
+    "category": "Absurd",
+    "description": "Datang tanpa peta."
+  },
+  {
+    "tag": "KENTANGGABUT",
+    "emoji": "🐓",
+    "rarity": "COMMON",
+    "category": "Meme",
+    "description": "Produktif dalam rebahan."
+  },
+  {
+    "tag": "KENTANGPREMIUM",
+    "emoji": "🧊",
+    "rarity": "COMMON",
+    "category": "Makanan",
+    "description": "Kualitas tinggi, fungsi misterius."
+  },
+  {
+    "tag": "KENTANGLOADING",
+    "emoji": "🥔",
+    "rarity": "COMMON",
+    "category": "Hewan",
+    "description": "Sebentar lagi selesai, mungkin."
+  },
+  {
+    "tag": "BEBEKBERJALAN",
+    "emoji": "🦆",
+    "rarity": "COMMON",
+    "category": "Absurd",
+    "description": "Sedang mencari tujuan hidup."
+  },
+  {
+    "tag": "BEBEKONLINE",
+    "emoji": "🐱",
+    "rarity": "COMMON",
+    "category": "Meme",
+    "description": "Aktif tapi tidak selalu membalas."
+  },
+  {
+    "tag": "BEBEKNYASAR",
+    "emoji": "🍚",
+    "rarity": "COMMON",
+    "category": "Makanan",
+    "description": "Datang tanpa peta."
+  },
+  {
+    "tag": "BEBEKGABUT",
+    "emoji": "☕",
+    "rarity": "COMMON",
+    "category": "Hewan",
+    "description": "Produktif dalam rebahan."
+  },
+  {
+    "tag": "BEBEKPREMIUM",
+    "emoji": "🩴",
+    "rarity": "COMMON",
+    "category": "Absurd",
+    "description": "Kualitas tinggi, fungsi misterius."
+  },
+  {
+    "tag": "BEBEKLOADING",
+    "emoji": "📶",
+    "rarity": "COMMON",
+    "category": "Meme",
+    "description": "Sebentar lagi selesai, mungkin."
+  },
+  {
+    "tag": "KUCINGBERJALAN",
+    "emoji": "🖊️",
+    "rarity": "COMMON",
+    "category": "Makanan",
+    "description": "Sedang mencari tujuan hidup."
+  },
+  {
+    "tag": "KUCINGONLINE",
+    "emoji": "🐓",
+    "rarity": "COMMON",
+    "category": "Hewan",
+    "description": "Aktif tapi tidak selalu membalas."
+  },
+  {
+    "tag": "KUCINGNYASAR",
+    "emoji": "🧊",
+    "rarity": "COMMON",
+    "category": "Absurd",
+    "description": "Datang tanpa peta."
+  },
+  {
+    "tag": "KUCINGGABUT",
+    "emoji": "🥔",
+    "rarity": "COMMON",
+    "category": "Meme",
+    "description": "Produktif dalam rebahan."
+  },
+  {
+    "tag": "KUCINGPREMIUM",
+    "emoji": "🦆",
+    "rarity": "COMMON",
+    "category": "Makanan",
+    "description": "Kualitas tinggi, fungsi misterius."
+  },
+  {
+    "tag": "KUCINGLOADING",
+    "emoji": "🐱",
+    "rarity": "COMMON",
+    "category": "Hewan",
+    "description": "Sebentar lagi selesai, mungkin."
+  },
+  {
+    "tag": "NASIBERJALAN",
+    "emoji": "🍚",
+    "rarity": "COMMON",
+    "category": "Absurd",
+    "description": "Sedang mencari tujuan hidup."
+  },
+  {
+    "tag": "NASIONLINE",
+    "emoji": "☕",
+    "rarity": "COMMON",
+    "category": "Meme",
+    "description": "Aktif tapi tidak selalu membalas."
+  },
+  {
+    "tag": "NASINYASAR",
+    "emoji": "🩴",
+    "rarity": "COMMON",
+    "category": "Makanan",
+    "description": "Datang tanpa peta."
+  },
+  {
+    "tag": "NASIGABUT",
+    "emoji": "📶",
+    "rarity": "COMMON",
+    "category": "Hewan",
+    "description": "Produktif dalam rebahan."
+  },
+  {
+    "tag": "NASIPREMIUM",
+    "emoji": "🖊️",
+    "rarity": "COMMON",
+    "category": "Absurd",
+    "description": "Kualitas tinggi, fungsi misterius."
+  },
+  {
+    "tag": "NASILOADING",
+    "emoji": "🐓",
+    "rarity": "COMMON",
+    "category": "Meme",
+    "description": "Sebentar lagi selesai, mungkin."
+  },
+  {
+    "tag": "KOPIBERJALAN",
+    "emoji": "🧊",
+    "rarity": "COMMON",
+    "category": "Makanan",
+    "description": "Sedang mencari tujuan hidup."
+  },
+  {
+    "tag": "KOPIONLINE",
+    "emoji": "🥔",
+    "rarity": "COMMON",
+    "category": "Hewan",
+    "description": "Aktif tapi tidak selalu membalas."
+  },
+  {
+    "tag": "KOPINYASAR",
+    "emoji": "🦆",
+    "rarity": "COMMON",
+    "category": "Absurd",
+    "description": "Datang tanpa peta."
+  },
+  {
+    "tag": "KOPIGABUT",
+    "emoji": "🐱",
+    "rarity": "COMMON",
+    "category": "Meme",
+    "description": "Produktif dalam rebahan."
+  },
+  {
+    "tag": "KOPIPREMIUM",
+    "emoji": "🍚",
+    "rarity": "COMMON",
+    "category": "Makanan",
+    "description": "Kualitas tinggi, fungsi misterius."
+  },
+  {
+    "tag": "KOPILOADING",
+    "emoji": "☕",
+    "rarity": "COMMON",
+    "category": "Hewan",
+    "description": "Sebentar lagi selesai, mungkin."
+  },
+  {
+    "tag": "SENDALBERJALAN",
+    "emoji": "🩴",
+    "rarity": "COMMON",
+    "category": "Absurd",
+    "description": "Sedang mencari tujuan hidup."
+  },
+  {
+    "tag": "SENDALONLINE",
+    "emoji": "📶",
+    "rarity": "COMMON",
+    "category": "Meme",
+    "description": "Aktif tapi tidak selalu membalas."
+  },
+  {
+    "tag": "SENDALNYASAR",
+    "emoji": "🖊️",
+    "rarity": "COMMON",
+    "category": "Makanan",
+    "description": "Datang tanpa peta."
+  },
+  {
+    "tag": "SENDALGABUT",
+    "emoji": "🐓",
+    "rarity": "COMMON",
+    "category": "Hewan",
+    "description": "Produktif dalam rebahan."
+  },
+  {
+    "tag": "SENDALPREMIUM",
+    "emoji": "🧊",
+    "rarity": "COMMON",
+    "category": "Absurd",
+    "description": "Kualitas tinggi, fungsi misterius."
+  },
+  {
+    "tag": "SENDALLOADING",
+    "emoji": "🥔",
+    "rarity": "COMMON",
+    "category": "Meme",
+    "description": "Sebentar lagi selesai, mungkin."
+  },
+  {
+    "tag": "WIFIBERJALAN",
+    "emoji": "🦆",
+    "rarity": "COMMON",
+    "category": "Makanan",
+    "description": "Sedang mencari tujuan hidup."
+  },
+  {
+    "tag": "WIFIONLINE",
+    "emoji": "🐱",
+    "rarity": "COMMON",
+    "category": "Hewan",
+    "description": "Aktif tapi tidak selalu membalas."
+  },
+  {
+    "tag": "WIFINYASAR",
+    "emoji": "🍚",
+    "rarity": "COMMON",
+    "category": "Absurd",
+    "description": "Datang tanpa peta."
+  },
+  {
+    "tag": "WIFIGABUT",
+    "emoji": "☕",
+    "rarity": "COMMON",
+    "category": "Meme",
+    "description": "Produktif dalam rebahan."
+  },
+  {
+    "tag": "WIFIPREMIUM",
+    "emoji": "🩴",
+    "rarity": "COMMON",
+    "category": "Makanan",
+    "description": "Kualitas tinggi, fungsi misterius."
+  },
+  {
+    "tag": "WIFILOADING",
+    "emoji": "📶",
+    "rarity": "COMMON",
+    "category": "Hewan",
+    "description": "Sebentar lagi selesai, mungkin."
+  },
+  {
+    "tag": "PULPENBERJALAN",
+    "emoji": "🖊️",
+    "rarity": "COMMON",
+    "category": "Absurd",
+    "description": "Sedang mencari tujuan hidup."
+  },
+  {
+    "tag": "PULPENONLINE",
+    "emoji": "🐓",
+    "rarity": "COMMON",
+    "category": "Meme",
+    "description": "Aktif tapi tidak selalu membalas."
+  },
+  {
+    "tag": "PULPENNYASAR",
+    "emoji": "🧊",
+    "rarity": "COMMON",
+    "category": "Makanan",
+    "description": "Datang tanpa peta."
+  },
+  {
+    "tag": "PULPENGABUT",
+    "emoji": "🥔",
+    "rarity": "COMMON",
+    "category": "Hewan",
+    "description": "Produktif dalam rebahan."
+  },
+  {
+    "tag": "PULPENPREMIUM",
+    "emoji": "🦆",
+    "rarity": "COMMON",
+    "category": "Absurd",
+    "description": "Kualitas tinggi, fungsi misterius."
+  },
+  {
+    "tag": "PULPENLOADING",
+    "emoji": "🐱",
+    "rarity": "COMMON",
+    "category": "Meme",
+    "description": "Sebentar lagi selesai, mungkin."
+  },
+  {
+    "tag": "AYAMBERJALAN",
+    "emoji": "🍚",
+    "rarity": "COMMON",
+    "category": "Makanan",
+    "description": "Sedang mencari tujuan hidup."
+  },
+  {
+    "tag": "AYAMONLINE",
+    "emoji": "☕",
+    "rarity": "COMMON",
+    "category": "Hewan",
+    "description": "Aktif tapi tidak selalu membalas."
+  },
+  {
+    "tag": "AYAMNYASAR",
+    "emoji": "🩴",
+    "rarity": "COMMON",
+    "category": "Absurd",
+    "description": "Datang tanpa peta."
+  },
+  {
+    "tag": "AYAMGABUT",
+    "emoji": "📶",
+    "rarity": "COMMON",
+    "category": "Meme",
+    "description": "Produktif dalam rebahan."
+  },
+  {
+    "tag": "AYAMPREMIUM",
+    "emoji": "🖊️",
+    "rarity": "COMMON",
+    "category": "Makanan",
+    "description": "Kualitas tinggi, fungsi misterius."
+  },
+  {
+    "tag": "AYAMLOADING",
+    "emoji": "🐓",
+    "rarity": "COMMON",
+    "category": "Hewan",
+    "description": "Sebentar lagi selesai, mungkin."
+  },
+  {
+    "tag": "SULTANKW",
+    "emoji": "🤑",
+    "rarity": "RARE",
+    "category": "Meme",
+    "description": "Gaya dulu, saldo belakangan."
+  },
+  {
+    "tag": "SULTANKENTANG",
+    "emoji": "🥔",
+    "rarity": "RARE",
+    "category": "Teknologi",
+    "description": "Pesona di luar nalar."
+  },
+  {
+    "tag": "SULTANBERDOA",
+    "emoji": "📡",
+    "rarity": "RARE",
+    "category": "Hewan",
+    "description": "Semoga koneksi stabil."
+  },
+  {
+    "tag": "SULTANMISTERI",
+    "emoji": "🖨️",
+    "rarity": "RARE",
+    "category": "Makanan",
+    "description": "Selalu macet saat dibutuhkan."
+  },
+  {
+    "tag": "SULTANGAMING",
+    "emoji": "🐐",
+    "rarity": "RARE",
+    "category": "Meme",
+    "description": "Rank naik turun."
+  },
+  {
+    "tag": "RIZZKW",
+    "emoji": "🌶️",
+    "rarity": "RARE",
+    "category": "Teknologi",
+    "description": "Pedas dengan rencana."
+  },
+  {
+    "tag": "RIZZKENTANG",
+    "emoji": "🤑",
+    "rarity": "RARE",
+    "category": "Hewan",
+    "description": "Gaya dulu, saldo belakangan."
+  },
+  {
+    "tag": "RIZZBERDOA",
+    "emoji": "🥔",
+    "rarity": "RARE",
+    "category": "Makanan",
+    "description": "Pesona di luar nalar."
+  },
+  {
+    "tag": "RIZZMISTERI",
+    "emoji": "📡",
+    "rarity": "RARE",
+    "category": "Meme",
+    "description": "Semoga koneksi stabil."
+  },
+  {
+    "tag": "RIZZGAMING",
+    "emoji": "🖨️",
+    "rarity": "RARE",
+    "category": "Teknologi",
+    "description": "Selalu macet saat dibutuhkan."
+  },
+  {
+    "tag": "ROUTERKW",
+    "emoji": "🐐",
+    "rarity": "RARE",
+    "category": "Hewan",
+    "description": "Rank naik turun."
+  },
+  {
+    "tag": "ROUTERKENTANG",
+    "emoji": "🌶️",
+    "rarity": "RARE",
+    "category": "Makanan",
+    "description": "Pedas dengan rencana."
+  },
+  {
+    "tag": "ROUTERBERDOA",
+    "emoji": "🤑",
+    "rarity": "RARE",
+    "category": "Meme",
+    "description": "Gaya dulu, saldo belakangan."
+  },
+  {
+    "tag": "ROUTERMISTERI",
+    "emoji": "🥔",
+    "rarity": "RARE",
+    "category": "Teknologi",
+    "description": "Pesona di luar nalar."
+  },
+  {
+    "tag": "ROUTERGAMING",
+    "emoji": "📡",
+    "rarity": "RARE",
+    "category": "Hewan",
+    "description": "Semoga koneksi stabil."
+  },
+  {
+    "tag": "PRINTERKW",
+    "emoji": "🖨️",
+    "rarity": "RARE",
+    "category": "Makanan",
+    "description": "Selalu macet saat dibutuhkan."
+  },
+  {
+    "tag": "PRINTERKENTANG",
+    "emoji": "🐐",
+    "rarity": "RARE",
+    "category": "Meme",
+    "description": "Rank naik turun."
+  },
+  {
+    "tag": "PRINTERBERDOA",
+    "emoji": "🌶️",
+    "rarity": "RARE",
+    "category": "Teknologi",
+    "description": "Pedas dengan rencana."
+  },
+  {
+    "tag": "PRINTERMISTERI",
+    "emoji": "🤑",
+    "rarity": "RARE",
+    "category": "Hewan",
+    "description": "Gaya dulu, saldo belakangan."
+  },
+  {
+    "tag": "PRINTERGAMING",
+    "emoji": "🥔",
+    "rarity": "RARE",
+    "category": "Makanan",
+    "description": "Pesona di luar nalar."
+  },
+  {
+    "tag": "KAMBINGKW",
+    "emoji": "📡",
+    "rarity": "RARE",
+    "category": "Meme",
+    "description": "Semoga koneksi stabil."
+  },
+  {
+    "tag": "KAMBINGKENTANG",
+    "emoji": "🖨️",
+    "rarity": "RARE",
+    "category": "Teknologi",
+    "description": "Selalu macet saat dibutuhkan."
+  },
+  {
+    "tag": "KAMBINGBERDOA",
+    "emoji": "🐐",
+    "rarity": "RARE",
+    "category": "Hewan",
+    "description": "Rank naik turun."
+  },
+  {
+    "tag": "KAMBINGMISTERI",
+    "emoji": "🌶️",
+    "rarity": "RARE",
+    "category": "Makanan",
+    "description": "Pedas dengan rencana."
+  },
+  {
+    "tag": "KAMBINGGAMING",
+    "emoji": "🤑",
+    "rarity": "RARE",
+    "category": "Meme",
+    "description": "Gaya dulu, saldo belakangan."
+  },
+  {
+    "tag": "SAMBALKW",
+    "emoji": "🥔",
+    "rarity": "RARE",
+    "category": "Teknologi",
+    "description": "Pesona di luar nalar."
+  },
+  {
+    "tag": "SAMBALKENTANG",
+    "emoji": "📡",
+    "rarity": "RARE",
+    "category": "Hewan",
+    "description": "Semoga koneksi stabil."
+  },
+  {
+    "tag": "SAMBALBERDOA",
+    "emoji": "🖨️",
+    "rarity": "RARE",
+    "category": "Makanan",
+    "description": "Selalu macet saat dibutuhkan."
+  },
+  {
+    "tag": "SAMBALMISTERI",
+    "emoji": "🐐",
+    "rarity": "RARE",
+    "category": "Meme",
+    "description": "Rank naik turun."
+  },
+  {
+    "tag": "SAMBALGAMING",
+    "emoji": "🌶️",
+    "rarity": "RARE",
+    "category": "Teknologi",
+    "description": "Pedas dengan rencana."
+  },
+  {
+    "tag": "AURAHILANG",
+    "emoji": "📉",
+    "rarity": "EPIC",
+    "category": "Meme",
+    "description": "Aura sedang cuti panjang."
+  },
+  {
+    "tag": "AURAMAGER",
+    "emoji": "🐺",
+    "rarity": "EPIC",
+    "category": "Absurd",
+    "description": "Mandiri, tapi malas keluar."
+  },
+  {
+    "tag": "AURAKOPLING",
+    "emoji": "🚽",
+    "rarity": "EPIC",
+    "category": "Hewan",
+    "description": "Mesin meme tidak dikenal."
+  },
+  {
+    "tag": "AURAMULTIVERSE",
+    "emoji": "🪐",
+    "rarity": "EPIC",
+    "category": "Teknologi",
+    "description": "Ada di semua dimensi."
+  },
+  {
+    "tag": "AURAANTARIKSA",
+    "emoji": "👽",
+    "rarity": "EPIC",
+    "category": "Meme",
+    "description": "Alamat kosmik tidak ditemukan."
+  },
+  {
+    "tag": "AURAQUANTUM",
+    "emoji": "⚛️",
+    "rarity": "EPIC",
+    "category": "Absurd",
+    "description": "Berada di dua tempat sekaligus."
+  },
+  {
+    "tag": "SIGMAHILANG",
+    "emoji": "📉",
+    "rarity": "EPIC",
+    "category": "Hewan",
+    "description": "Aura sedang cuti panjang."
+  },
+  {
+    "tag": "SIGMAMAGER",
+    "emoji": "🐺",
+    "rarity": "EPIC",
+    "category": "Teknologi",
+    "description": "Mandiri, tapi malas keluar."
+  },
+  {
+    "tag": "SIGMAKOPLING",
+    "emoji": "🚽",
+    "rarity": "EPIC",
+    "category": "Meme",
+    "description": "Mesin meme tidak dikenal."
+  },
+  {
+    "tag": "SIGMAMULTIVERSE",
+    "emoji": "🪐",
+    "rarity": "EPIC",
+    "category": "Absurd",
+    "description": "Ada di semua dimensi."
+  },
+  {
+    "tag": "SIGMAANTARIKSA",
+    "emoji": "👽",
+    "rarity": "EPIC",
+    "category": "Hewan",
+    "description": "Alamat kosmik tidak ditemukan."
+  },
+  {
+    "tag": "SIGMAQUANTUM",
+    "emoji": "⚛️",
+    "rarity": "EPIC",
+    "category": "Teknologi",
+    "description": "Berada di dua tempat sekaligus."
+  },
+  {
+    "tag": "SKIBIDIHILANG",
+    "emoji": "📉",
+    "rarity": "EPIC",
+    "category": "Meme",
+    "description": "Aura sedang cuti panjang."
+  },
+  {
+    "tag": "SKIBIDIMAGER",
+    "emoji": "🐺",
+    "rarity": "EPIC",
+    "category": "Absurd",
+    "description": "Mandiri, tapi malas keluar."
+  },
+  {
+    "tag": "SKIBIDIKOPLING",
+    "emoji": "🚽",
+    "rarity": "EPIC",
+    "category": "Hewan",
+    "description": "Mesin meme tidak dikenal."
+  },
+  {
+    "tag": "SKIBIDIMULTIVERSE",
+    "emoji": "🪐",
+    "rarity": "EPIC",
+    "category": "Teknologi",
+    "description": "Ada di semua dimensi."
+  },
+  {
+    "tag": "SKIBIDIANTARIKSA",
+    "emoji": "👽",
+    "rarity": "EPIC",
+    "category": "Meme",
+    "description": "Alamat kosmik tidak ditemukan."
+  },
+  {
+    "tag": "SKIBIDIQUANTUM",
+    "emoji": "⚛️",
+    "rarity": "EPIC",
+    "category": "Absurd",
+    "description": "Berada di dua tempat sekaligus."
+  },
+  {
+    "tag": "RAJANGAKAK",
+    "emoji": "🤣",
+    "rarity": "LEGENDARY",
+    "category": "Meme",
+    "description": "Tawa bergema lintas grup."
+  },
+  {
+    "tag": "PENGUASAWIFI",
+    "emoji": "📶",
+    "rarity": "LEGENDARY",
+    "category": "Teknologi",
+    "description": "Sinyal tunduk padanya."
+  },
+  {
+    "tag": "PENJAGAMULTIVERSE",
+    "emoji": "🪐",
+    "rarity": "LEGENDARY",
+    "category": "Absurd",
+    "description": "Menjaga semua versi semesta."
+  },
+  {
+    "tag": "KUCINGKOSMIK",
+    "emoji": "🐈",
+    "rarity": "LEGENDARY",
+    "category": "Hewan",
+    "description": "Pemilik galaksi kecil."
+  },
+  {
+    "tag": "BEBEKDIMENSI9",
+    "emoji": "🦆",
+    "rarity": "LEGENDARY",
+    "category": "Hewan",
+    "description": "Asal-usul tidak diketahui."
+  },
+  {
+    "tag": "SULTANKARDUS",
+    "emoji": "📦",
+    "rarity": "LEGENDARY",
+    "category": "Meme",
+    "description": "Kemewahan dari kemasan."
+  },
+  {
+    "tag": "ADMINSEMESTA",
+    "emoji": "🌌",
+    "rarity": "LEGENDARY",
+    "category": "Absurd",
+    "description": "Mengatur jadwal bintang."
+  },
+  {
+    "tag": "ERRORBERMARTABAT",
+    "emoji": "⚠️",
+    "rarity": "LEGENDARY",
+    "category": "Meme",
+    "description": "Gangguan dengan etika."
+  },
+  {
+    "tag": "DARKHUMOR",
+    "emoji": "🌚",
+    "rarity": "MYTHIC",
+    "category": "Meme",
+    "description": "Humor gelap yang tetap tidak menyerang orang."
+  },
+  {
+    "tag": "AKUNNYASASMI",
+    "emoji": "🕵️",
+    "rarity": "MYTHIC",
+    "category": "Meme",
+    "description": "Identitas penuh teka-teki."
+  },
+  {
+    "tag": "PLOTNYASALAH",
+    "emoji": "🥀",
+    "rarity": "MYTHIC",
+    "category": "Meme",
+    "description": "Akhir cerita tidak sesuai naskah."
+  },
+  {
+    "tag": "ERRORKEHIDUPAN",
+    "emoji": "☠️",
+    "rarity": "SSSSS",
+    "category": "Meme",
+    "description": "Sistem bingung membaca alur cerita."
+  }
+]
