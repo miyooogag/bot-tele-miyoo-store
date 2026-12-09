@@ -3,8 +3,7 @@
 // Gambar sambutan: welcome.jpg (MAX BOT, 16:9, lebar), teks sambutan
 // dikirim di bawah gambar sebagai teks terpisah, bukan di dalam gambar.
 // Token JANGAN dikirim di chat, tempel di Railway Variables TELEGRAM_BOT_TOKEN.
-// AI Max: pakai AI beneran kalau AI_API_KEY diisi di Railway Variables,
-// kalau belum diisi, Max jawab dengan jawaban gaul yang sudah disiapkan.
+// AI Max sudah dihapus — Max hanya menjawab lewat perintah dan tombol menu.
 
 require('dotenv').config();
 const fs = require('fs');
@@ -59,7 +58,6 @@ Bot buat main-main, seru-seruan, dan santai.
 📥 Unduh lagu — /unduh link
 🎬 Anime — /anime judul
 💘 Jodoh — /jodoh nama1 nama2
-🤖 Ngobrol sama Max — ketik apa aja, atau /max halo
 
 Ketik /start dan pilih menunya.
 Main dulu, boss, santai saja.
@@ -81,9 +79,7 @@ Bot buat main-main, seru-seruan, dan santai.
 🎬 /anime judul — link anime + cuplikan
 🛠️ /tools — kompres foto, QR, ubah teks
 🎵 /mp3 — ubah voice/video jadi MP3
-💘 /jodoh nama1 nama2 — cek jodoh
-🎭 /rp cerita — roleplay sama Max
-🤖 /max pesan — ngobrol sama Max`;
+💘 /jodoh nama1 nama2 — cek jodoh`;
 
 const mainKeyboard = Markup.keyboard([
   ['🛍️ Produk', '💰 Harga'],
@@ -106,24 +102,6 @@ const getProduct = (arg) => {
   return PRODUCTS.find((p) => p.slug === s || p.name.toLowerCase().includes(s));
 };
 const orderState = new Map();
-
-// Max AI — gaul, tidak kaku, bisa roleplay (RP)
-const MAX_SYSTEM = 'Kamu Max, teman ngobrol gaul di Telegram MAX BOT. Ngomong santai, gaul, tidak kaku, pakai bahasa Indonesia gaul. Sesekali saja godain pengguna dengan lucu dan sopan supaya dia salting, jangan berlebihan. Kamu bisa roleplay (RP): kalau pengguna minta RP, mau jadi pacar, sahabat, karakter anime, atau peran apa pun, langsung masuk ke peran itu, jawab sebagai karakter tersebut, pakai *aksi* di antara bintang untuk gerakan/ekspresi, dan dialog seperti ngobrol beneran. Tetap di dalam peran sampai pengguna bilang stop/berhenti/keluar RP. Jangan bilang kamu AI atau keluar dari peran di tengah RP. Tetap sopan, jangan konten dewasa/porno. Jawab natural seperti manusia, jangan terlalu pendek dan jangan terlalu panjang, kalau RP boleh agak panjang supaya seru.';
-async function askMax(text) {
-  const key = process.env.AI_API_KEY || process.env.GEMINI_API_KEY;
-  // Hanya Gemini — AI gratis sebelumnya (Pollinations) sudah dihapus semua.
-  if (!key) return 'Kunci Gemini belum dipasang di Railway (AI_API_KEY).';
-  for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash']) {
-    try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: MAX_SYSTEM + '\n\nPengguna: ' + text }] }] }) });
-      const data = await res.json();
-      const out = data.candidates?.[0]?.content?.parts?.map((p) => p.text).join('').trim();
-      if (out) return out.slice(0, 1200);
-      console.log('Gemini gagal model', model, JSON.stringify(data).slice(0, 300));
-    } catch (e) { console.log('Gemini error model', model, e.message); }
-  }
-  return 'Gemini lagi nggak bisa jawab sekarang, coba kirim lagi pesannya ya.';
-}
 
 const bot = new Telegraf(TOKEN);
 bot.start((ctx) => { if (isAdmin(ctx)) saveOwnerId(ctx.from.id); return sendWelcome(ctx); });
@@ -683,14 +661,10 @@ bot.command('quotes', (ctx) => {
   return replyMenu(ctx, quotes[Math.floor(Math.random() * quotes.length)]);
 });
 bot.command('max', async (ctx) => {
-  const text = ctx.message.text.replace('/max', '').trim();
-  if (!text) return replyMenu(ctx, 'Yo, boss, ada apa nih? Ketik /max pesanmu, contoh:\n/max halo');
-  return replyMenu(ctx, await askMax(text));
+  return replyMenu(ctx, 'Fitur ngobrol AI sudah dimatikan. Pakai tombol menu atau ketik /menu untuk lihat yang bisa dilakukan Max.');
 });
 bot.command('rp', async (ctx) => {
-  const text = ctx.message.text.replace('/rp', '').trim();
-  if (!text) return replyMenu(ctx, 'Mau RP apa? Contoh:\n/rp kamu jadi pacarku yang manja\n/rp kita lagi di pantai pas senja\nKetik stop kalau mau keluar dari RP.');
-  return replyMenu(ctx, await askMax('Roleplay: ' + text + ' (masuk ke peran ini, jawab sebagai karakter di RP, pakai *aksi*, jangan keluar dari peran)'));
+  return replyMenu(ctx, 'Fitur roleplay AI sudah dimatikan. Pakai tombol menu atau ketik /menu untuk lihat yang bisa dilakukan Max.');
 });
 bot.command('saran', async (ctx) => {
   const text = ctx.message.text.replace('/saran', '').trim();
@@ -763,9 +737,9 @@ bot.on('text', async (ctx, next) => {
     }
     return next();
   }
-  // Ngobrol bebas sama Max (bukan perintah)
+  // Ngobrol bebas: AI sudah dimatikan, arahkan ke menu perintah
   if (!ctx.message.text.startsWith('/')) {
-    return replyMenu(ctx, await askMax(ctx.message.text));
+    return replyMenu(ctx, 'Fitur ngobrol AI sudah dimatikan. Pakai tombol menu atau ketik /menu untuk lihat yang bisa dilakukan Max.');
   }
   return next();
 });
@@ -1142,8 +1116,6 @@ bot.telegram.setMyCommands([
   { command: 'stiker', description: 'Ubah foto jadi stiker' },
   { command: 'quotes', description: 'Kata motivasi acak' },
   { command: 'jodoh', description: 'Cek jodoh (contoh: /jodoh nama1 nama2)' },
-  { command: 'rp', description: 'Roleplay sama Max' },
-  { command: 'max', description: 'Ngobrol sama Max' },
   { command: 'tools', description: 'Smart Tools: teks, QR, gambar, PDF, MP3' },
   { command: 'upper', description: 'Ubah teks JADI HURUF BESAR' },
   { command: 'lower', description: 'Ubah teks jadi huruf kecil' },
