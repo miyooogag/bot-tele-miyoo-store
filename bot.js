@@ -722,8 +722,14 @@ bot.hears('🎬 Anime', (ctx) => kirimMenuAnime(ctx));
 
 // Alur beli lewat chat (nama -> email -> WhatsApp)
 bot.on('text', async (ctx, next) => {
-  // Pesan grup: anti-flood + XP saja, Max tidak ikut ngobrol di grup
-  if (ctx.chat.type === 'group' || ctx.chat.type === 'supergroup') { await groupMessage(ctx); return; }
+  // Pesan grup: anti-flood + XP saja, Max tidak ikut ngobrol di grup.
+  // Perintah (awalan /) harus diteruskan ke handler perintah di bawah,
+  // kalau tidak /setup, /dashboard, dan perintah grup lain tidak akan jalan.
+  if (ctx.chat.type === 'group' || ctx.chat.type === 'supergroup') {
+    await groupMessage(ctx);
+    if (ctx.message.text.startsWith('/')) return next();
+    return;
+  }
   if (isAdmin(ctx)) saveOwnerId(ctx.from.id);
   // Pesan CS: teruskan langsung ke Owner, tanpa tampilkan username Owner
   if (csState.get(ctx.from.id)) {
