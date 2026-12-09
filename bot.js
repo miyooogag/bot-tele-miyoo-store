@@ -1086,20 +1086,34 @@ bot.on('new_chat_members', async (ctx) => {
     await supa.from('members').upsert({ chat_id: ctx.chat.id, user_id: member.id, username: member.username || null, first_name: member.first_name, last_name: member.last_name || null, last_seen_at: new Date().toISOString() }, { onConflict: 'chat_id,user_id' });
     await supa.from('member_xp').upsert({ chat_id: ctx.chat.id, user_id: member.id }, { onConflict: 'chat_id,user_id', ignoreDuplicates: true });
     const teks = (settings?.welcome_message || `🎉 Selamat datang, {nama}!\nSilakan baca /rules dan kenali komunitas ini.`).split('{nama}').join(member.first_name);
-    // Foto profil anggota baru (kalau ada), kalau tidak ada pakai gambar welcome
-    // yang disetting admin, kalau tidak ada juga kirim teks saja.
-    let fotoSambutan = settings?.welcome_image_file_id || null;
+    // Pesan 1: gambar welcome + teks grup (yang disetting admin).
+    if (settings?.welcome_image_file_id) {
+      try { await ctx.replyWithPhoto(settings.welcome_image_file_id, { caption: teks }); }
+      catch (e) { console.error('gagal kirim foto welcome:', e.message); await ctx.reply(teks); }
+    } else {
+      await ctx.reply(teks);
+    }
+    // Pesan 2: foto profil anggota + kartu rank-nya.
+    const { data: xpRow } = await supa.from('member_xp').select('xp,level').eq('chat_id', ctx.chat.id).eq('user_id', member.id).maybeSingle();
+    const xpAnggota = xpRow?.xp ?? 0;
+    const levelAnggota = xpRow?.level ?? 1;
+    const { count: diAtas } = await supa.from('member_xp').select('*', { count: 'exact', head: true }).eq('chat_id', ctx.chat.id).gt('xp', xpAnggota);
+    const peringkatAnggota = (diAtas ?? 0) + 1;
+    const gelarAnggota = levelAnggota >= 10 ? '👑 LEGEND' : levelAnggota >= 5 ? '💎 ELITE' : levelAnggota >= 3 ? '🔥 PRO' : '🌱 NEWBIE';
+    const kartu = `👤 ${member.first_name}\n${gelarAnggota}\n⭐ Level: ${levelAnggota}\n🏅 Peringkat: #${peringkatAnggota}\n⚡ XP: ${xpAnggota}`;
+    let fotoProfil = null;
     try {
-      const fotoProfil = await ctx.telegram.getUserProfilePhotos(member.id, { limit: 1 });
-      if (fotoProfil?.total_count > 0) {
-        const ukuran = fotoProfil.photos[0];
-        fotoSambutan = ukuran[ukuran.length - 1].file_id;
+      const foto = await ctx.telegram.getUserProfilePhotos(member.id, { limit: 1 });
+      if (foto?.total_count > 0) {
+        const ukuran = foto.photos[0];
+        fotoProfil = ukuran[ukuran.length - 1].file_id;
       }
     } catch (e) { console.error('gagal ambil foto profil:', e.message); }
-    if (fotoSambutan) {
-      try { await ctx.replyWithPhoto(fotoSambutan, { caption: teks }); continue; } catch (e) { console.error('gagal kirim foto welcome:', e.message); }
+    if (fotoProfil) {
+      try { await ctx.replyWithPhoto(fotoProfil, { caption: kartu }); } catch (e) { console.error('gagal kirim foto profil:', e.message); await ctx.reply(kartu); }
+    } else {
+      await ctx.reply(kartu);
     }
-    await ctx.reply(teks);
   }
 });
 bot.on('left_chat_member', async (ctx) => {
