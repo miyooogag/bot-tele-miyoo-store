@@ -895,6 +895,43 @@ bot.command('setwelcome', async (ctx) => {
   await supa.from('group_settings').upsert({ chat_id: ctx.chat.id, welcome_enabled: v === 'on' });
   await ctx.reply(`Welcome ${v === 'on' ? 'diaktifkan' : 'dinonaktifkan'}.`);
 });
+// Atur kata-kata sambutan grup. Tulis {nama} di mana nama anggota baru mau muncul.
+// Contoh: /setwelcometeks Halo {nama}, selamat datang di grup ini! Jangan lupa baca /rules ya.
+bot.command('setwelcometeks', async (ctx) => {
+  if (butuhSupa(ctx)) return;
+  if (!await hasGroupPerm(ctx, ctx.from.id, 'group.settings.manage')) return ctx.reply('Tidak memiliki izin.');
+  const teks = argTeks(ctx);
+  if (!teks) {
+    const { data } = await supa.from('group_settings').select('welcome_message').eq('chat_id', ctx.chat.id).maybeSingle();
+    return ctx.reply(data?.welcome_message ? `Teks welcome sekarang:\n${data.welcome_message}\n\nUntuk mengganti: /setwelcometeks tulis teks baru di sini (pakai {nama} untuk nama anggota).` : 'Teks welcome belum diatur, masih pakai teks bawaan.\n\nAtur dengan: /setwelcometeks Halo {nama}, selamat datang di grup ini!');
+  }
+  if (teks.toLowerCase() === 'hapus') {
+    const { error } = await supa.from('group_settings').upsert({ chat_id: ctx.chat.id, welcome_message: null });
+    return ctx.reply(error ? 'Gagal menghapus teks welcome.' : '✅ Teks welcome dihapus, kembali ke teks bawaan.');
+  }
+  const { error } = await supa.from('group_settings').upsert({ chat_id: ctx.chat.id, welcome_message: teks });
+  await ctx.reply(error ? 'Gagal menyimpan teks welcome.' : '✅ Teks welcome berhasil disimpan. Anggota baru akan disambut dengan teks itu.');
+});
+// Atur gambar sambutan grup: balas (reply) sebuah foto dengan /setwelcomegambar,
+// atau kirim foto dengan caption /setwelcomegambar. Gambar akan dikirim bersama
+// teks welcome setiap ada anggota baru. /setwelcomegambar hapus untuk menghapusnya.
+bot.command('setwelcomegambar', async (ctx) => {
+  if (butuhSupa(ctx)) return;
+  if (!await hasGroupPerm(ctx, ctx.from.id, 'group.settings.manage')) return ctx.reply('Tidak memiliki izin.');
+  const arg = (ctx.message.caption || ctx.message.text || '').replace(/^\/\w+(@\w+)?\s*/i, '').trim();
+  if (arg.toLowerCase() === 'hapus') {
+    const { error } = await supa.from('group_settings').upsert({ chat_id: ctx.chat.id, welcome_image_file_id: null });
+    return ctx.reply(error ? 'Gagal menghapus gambar welcome.' : '✅ Gambar welcome dihapus, sambutan kembali tanpa gambar.');
+  }
+  const foto = ctx.message.reply_to_message?.photo || ctx.message.photo;
+  if (!foto || !foto.length) {
+    const { data } = await supa.from('group_settings').select('welcome_image_file_id').eq('chat_id', ctx.chat.id).maybeSingle();
+    return ctx.reply(data?.welcome_image_file_id ? 'Gambar welcome sudah terpasang. Untuk mengganti, balas foto baru dengan /setwelcomegambar. Untuk menghapus: /setwelcomegambar hapus' : 'Belum ada gambar welcome.\n\nCaranya: kirim foto ke grup, lalu balas foto itu dengan /setwelcomegambar. Atau kirim foto dengan caption /setwelcomegambar.');
+  }
+  const fileId = foto[foto.length - 1].file_id;
+  const { error } = await supa.from('group_settings').upsert({ chat_id: ctx.chat.id, welcome_image_file_id: fileId });
+  await ctx.reply(error ? 'Gagal menyimpan gambar welcome.' : '✅ Gambar welcome berhasil disimpan. Anggota baru akan disambut dengan gambar ini + teks welcome.');
+});
 bot.command('setantiflood', async (ctx) => {
   if (butuhSupa(ctx)) return;
   if (!await hasGroupPerm(ctx, ctx.from.id, 'group.settings.manage')) return ctx.reply('Tidak memiliki izin.');
@@ -1029,13 +1066,17 @@ bot.action('owner:stats', async (ctx) => {
 });
 bot.on('new_chat_members', async (ctx) => {
   if (!supa || !isGrup(ctx)) return;
-  const { data: settings } = await supa.from('group_settings').select('welcome_enabled').eq('chat_id', ctx.chat.id).maybeSingle();
+  const { data: settings } = await supa.from('group_settings').select('welcome_enabled, welcome_message, welcome_image_file_id').eq('chat_id', ctx.chat.id).maybeSingle();
   if (settings?.welcome_enabled === false) return;
   for (const member of ctx.message.new_chat_members) {
     if (member.is_bot) continue;
     await supa.from('members').upsert({ chat_id: ctx.chat.id, user_id: member.id, username: member.username || null, first_name: member.first_name, last_name: member.last_name || null, last_seen_at: new Date().toISOString() }, { onConflict: 'chat_id,user_id' });
     await supa.from('member_xp').upsert({ chat_id: ctx.chat.id, user_id: member.id }, { onConflict: 'chat_id,user_id', ignoreDuplicates: true });
-    await ctx.reply(`🎉 Selamat datang, ${member.first_name}!\nSilakan baca /rules dan kenali komunitas ini.`);
+    const teks = (settings?.welcome_message || `🎉 Selamat datang, {nama}!\nSilakan baca /rules dan kenali komunitas ini.`).split('{nama}').join(member.first_name);
+    if (settings?.welcome_image_file_id) {
+      try { await ctx.replyWithPhoto(settings.welcome_image_file_id, { caption: teks }); continue; } catch (e) { console.error('gagal kirim foto welcome:', e.message); }
+    }
+    await ctx.reply(teks);
   }
 });
 bot.on('left_chat_member', async (ctx) => {
@@ -1086,6 +1127,8 @@ bot.telegram.setMyCommands([
   { command: 'rules', description: 'Peraturan grup' },
   { command: 'setrules', description: 'Atur peraturan grup' },
   { command: 'setwelcome', description: 'Atur welcome on/off' },
+  { command: 'setwelcometeks', description: 'Atur kata-kata sambutan grup' },
+  { command: 'setwelcomegambar', description: 'Atur gambar sambutan grup' },
   { command: 'setantiflood', description: 'Atur anti-flood on/off' },
   { command: 'setxp', description: 'Atur XP on/off' },
   { command: 'warn', description: 'Beri warning (balas pesan target)' },
