@@ -722,6 +722,8 @@ bot.hears('🎬 Anime', (ctx) => kirimMenuAnime(ctx));
 
 // Alur beli lewat chat (nama -> email -> WhatsApp)
 bot.on('text', async (ctx, next) => {
+  // Pesan grup: anti-flood + XP saja, Max tidak ikut ngobrol di grup
+  if (ctx.chat.type === 'group' || ctx.chat.type === 'supergroup') { await groupMessage(ctx); return; }
   if (isAdmin(ctx)) saveOwnerId(ctx.from.id);
   // Pesan CS: teruskan langsung ke Owner, tanpa tampilkan username Owner
   if (csState.get(ctx.from.id)) {
@@ -762,6 +764,280 @@ bot.on('text', async (ctx, next) => {
   return next();
 });
 
+// ===== COMMUNITY OS — fitur grup, dipindah ke MAX BOT =====
+// Moderasi grup (warn/mute/ban), rules, welcome, anti-flood, XP, leaderboard,
+// panel owner & broadcast. Data grup disimpan di Supabase — butuh
+// SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY di Railway Variables.
+// Tanpa itu, perintah grup membalas bahwa Supabase belum dikonfigurasi.
+const { createClient } = require('@supabase/supabase-js');
+const supa = (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY)
+  ? createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
+  : null;
+const OWNER_IDS = new Set((process.env.OWNER_IDS || '').split(',').map((v) => Number(v.trim())).filter(Number.isSafeInteger));
+const isBotOwner = (ctx) => OWNER_IDS.has(ctx.from.id) || isAdmin(ctx);
+const argTeks = (ctx) => ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim();
+const isGrup = (ctx) => ctx.chat && (ctx.chat.type === 'group' || ctx.chat.type === 'supergroup');
+const butuhSupa = (ctx) => { if (!supa) { ctx.reply('Fitur grup belum aktif: Supabase belum dikonfigurasi di server bot.'); return true; } return false; };
+async function ensureGroup(ctx) {
+  if (!supa || !isGrup(ctx)) return;
+  try {
+    await supa.from('groups').upsert({ chat_id: ctx.chat.id, title: ctx.chat.title || null, type: ctx.chat.type, updated_at: new Date().toISOString() }, { onConflict: 'chat_id' });
+    await supa.from('group_settings').upsert({ chat_id: ctx.chat.id }, { onConflict: 'chat_id', ignoreDuplicates: true });
+  } catch (e) { console.error('group bootstrap gagal:', e.message); }
+}
+async function hasGroupPerm(ctx, userId, perm) {
+  if (isBotOwner(ctx)) return true;
+  if (!isGrup(ctx)) return false;
+  try {
+    const m = await ctx.telegram.getChatMember(ctx.chat.id, userId);
+    if (m.status === 'creator' || m.status === 'administrator') return true;
+  } catch (e) {}
+  if (!supa) return false;
+  const { data } = await supa.from('group_moderators').select('permissions').eq('chat_id', ctx.chat.id).eq('user_id', userId).maybeSingle();
+  return !!data && (data.permissions || []).includes(perm);
+}
+async function logMod(chatId, actorId, targetId, action, reason) {
+  if (!supa) return;
+  const { error } = await supa.from('moderation_logs').insert({ chat_id: chatId, actor_id: actorId, target_id: targetId, action, reason: reason || null });
+  if (error) console.error('moderation log error:', error.message);
+}
+const floodMap = new Map();
+async function groupMessage(ctx) {
+  await ensureGroup(ctx);
+  if (!ctx.from || ctx.from.is_bot) return;
+  // Anti-flood: >5 pesan dalam 8 detik -> hapus pesan + mute 60 detik
+  const key = `${ctx.chat.id}:${ctx.from.id}`;
+  const now = Date.now();
+  const arr = (floodMap.get(key) || []).filter((t) => now - t < 8000);
+  arr.push(now); floodMap.set(key, arr);
+  if (supa) {
+    const { data: settings } = await supa.from('group_settings').select('antiflood_enabled,antiflood_limit,xp_enabled').eq('chat_id', ctx.chat.id).maybeSingle();
+    if (settings?.antiflood_enabled && arr.length > (settings.antiflood_limit ?? 5)) {
+      try {
+        const role = await ctx.telegram.getChatMember(ctx.chat.id, ctx.from.id);
+        if (role.status !== 'administrator' && role.status !== 'creator') {
+          await ctx.deleteMessage().catch(() => {});
+          await ctx.telegram.restrictChatMember(ctx.chat.id, ctx.from.id, { can_send_messages: false }, { until_date: Math.floor(Date.now() / 1000) + 60 });
+          await logMod(ctx.chat.id, null, ctx.from.id, 'antiflood-mute', 'Melebihi batas pesan');
+        }
+      } catch (e) {}
+    }
+    // XP: +5 tiap pesan (min. jeda 60 detik), level dari sqrt(xp/100)+1
+    if (settings?.xp_enabled !== false && ctx.message.text && !ctx.message.text.startsWith('/')) {
+      const nowD = new Date();
+      const { data: old } = await supa.from('member_xp').select('xp,level,message_count,last_xp_at').eq('chat_id', ctx.chat.id).eq('user_id', ctx.from.id).maybeSingle();
+      const last = old?.last_xp_at ? new Date(old.last_xp_at).getTime() : 0;
+      const award = nowD.getTime() - last > 60000 ? 5 : 0;
+      const xp = (old?.xp ?? 0) + award;
+      const level = Math.floor(Math.sqrt(xp / 100)) + 1;
+      await supa.from('members').upsert({ chat_id: ctx.chat.id, user_id: ctx.from.id, username: ctx.from.username || null, first_name: ctx.from.first_name, last_name: ctx.from.last_name || null, last_seen_at: nowD.toISOString() }, { onConflict: 'chat_id,user_id' });
+      await supa.from('member_xp').upsert({ chat_id: ctx.chat.id, user_id: ctx.from.id, xp, level, message_count: (old?.message_count ?? 0) + 1, last_xp_at: award ? nowD.toISOString() : old?.last_xp_at || null }, { onConflict: 'chat_id,user_id' });
+    }
+  }
+}
+bot.command('myid', (ctx) => ctx.reply(`Telegram ID kamu: ${ctx.from?.id ?? 'tidak tersedia'}`));
+bot.command('setup', async (ctx) => {
+  if (!isGrup(ctx)) return ctx.reply('Perintah ini dipakai di dalam grup.');
+  if (!await hasGroupPerm(ctx, ctx.from.id, 'group.settings.manage')) return ctx.reply('Hanya admin grup atau owner bot yang dapat menjalankan setup.');
+  await ensureGroup(ctx);
+  return ctx.reply('Selamat datang di COMMUNITY OS. Buka /dashboard untuk mengatur fitur grup.');
+});
+bot.command('dashboard', async (ctx) => {
+  if (butuhSupa(ctx)) return;
+  if (!isGrup(ctx)) return ctx.reply('Gunakan dashboard di dalam grup.');
+  if (!await hasGroupPerm(ctx, ctx.from.id, 'group.settings.manage')) return ctx.reply('Dashboard hanya untuk admin grup atau owner bot.');
+  const { data: group } = await supa.from('groups').select('title').eq('chat_id', ctx.chat.id).maybeSingle();
+  const { data: settings } = await supa.from('group_settings').select('*').eq('chat_id', ctx.chat.id).maybeSingle();
+  const { count } = await supa.from('members').select('*', { count: 'exact', head: true }).eq('chat_id', ctx.chat.id);
+  await ctx.reply(`⚙️ DASHBOARD\nGrup: ${group?.title ?? ctx.chat.id}\nAnggota tercatat: ${count ?? 0}\nWelcome: ${settings?.welcome_enabled ? 'ON' : 'OFF'}\nAnti-flood: ${settings?.antiflood_enabled ? 'ON' : 'OFF'}\nXP: ${settings?.xp_enabled ? 'ON' : 'OFF'}`, { reply_markup: { inline_keyboard: [
+    [{ text: 'Welcome ON/OFF', callback_data: 'toggle:welcome' }],
+    [{ text: 'Anti-flood ON/OFF', callback_data: 'toggle:antiflood' }],
+    [{ text: 'XP ON/OFF', callback_data: 'toggle:xp' }],
+    [{ text: 'Lihat modul', callback_data: 'show:modules' }],
+  ] } });
+});
+bot.command('modules', (ctx) => ctx.reply('📦 MODUL COMMUNITY OS\n🛡 Protection — aktif\n👋 Welcome — tersedia\n👥 Social & XP — tersedia\n🎮 Games — kerangka siap dikembangkan\n📅 Utility — kerangka siap dikembangkan\n🤖 AI — perlu provider API\n🛍 Marketplace — perlu konfigurasi bisnis\n📊 Analytics — dasar tersedia\n⚙️ Automation — queue tersedia'));
+bot.command('profile', async (ctx) => {
+  if (butuhSupa(ctx)) return;
+  const { data } = await supa.from('member_xp').select('xp,level,message_count').eq('chat_id', ctx.chat.id).eq('user_id', ctx.from.id).maybeSingle();
+  await ctx.reply(`👤 ${ctx.from.first_name}\nXP: ${data?.xp ?? 0}\nLevel: ${data?.level ?? 1}\nPesan: ${data?.message_count ?? 0}`);
+});
+bot.command('rank', async (ctx) => {
+  if (butuhSupa(ctx)) return;
+  const { data, error } = await supa.from('member_xp').select('user_id,xp,level').eq('chat_id', ctx.chat.id).order('xp', { ascending: false }).limit(10);
+  if (error || !data?.length) return ctx.reply('Belum ada data leaderboard.');
+  await ctx.reply('🏆 LEADERBOARD\n' + data.map((m, i) => `${i + 1}. ID ${m.user_id} — ${m.xp} XP (Lv.${m.level})`).join('\n'));
+});
+bot.command('rules', async (ctx) => {
+  if (butuhSupa(ctx)) return;
+  const { data } = await supa.from('group_settings').select('rules').eq('chat_id', ctx.chat.id).maybeSingle();
+  await ctx.reply(data?.rules || 'Peraturan grup belum diatur. Admin dapat mengaturnya melalui /setrules.');
+});
+bot.command('setrules', async (ctx) => {
+  if (butuhSupa(ctx)) return;
+  if (!await hasGroupPerm(ctx, ctx.from.id, 'group.settings.manage')) return ctx.reply('Hanya admin grup atau owner bot yang dapat mengatur rules.');
+  const rules = argTeks(ctx);
+  if (!rules) return ctx.reply('Format: /setrules tulis peraturan grup di sini');
+  const { error } = await supa.from('group_settings').upsert({ chat_id: ctx.chat.id, rules, updated_at: new Date().toISOString() });
+  await ctx.reply(error ? 'Gagal menyimpan rules.' : '✅ Peraturan grup berhasil diperbarui.');
+});
+bot.command('setwelcome', async (ctx) => {
+  if (butuhSupa(ctx)) return;
+  if (!await hasGroupPerm(ctx, ctx.from.id, 'group.settings.manage')) return ctx.reply('Tidak memiliki izin.');
+  const v = argTeks(ctx).toLowerCase();
+  if (!['on', 'off'].includes(v)) return ctx.reply('Format: /setwelcome on atau /setwelcome off');
+  await supa.from('group_settings').upsert({ chat_id: ctx.chat.id, welcome_enabled: v === 'on' });
+  await ctx.reply(`Welcome ${v === 'on' ? 'diaktifkan' : 'dinonaktifkan'}.`);
+});
+bot.command('setantiflood', async (ctx) => {
+  if (butuhSupa(ctx)) return;
+  if (!await hasGroupPerm(ctx, ctx.from.id, 'group.settings.manage')) return ctx.reply('Tidak memiliki izin.');
+  const v = argTeks(ctx).toLowerCase();
+  if (!['on', 'off'].includes(v)) return ctx.reply('Format: /setantiflood on atau /setantiflood off');
+  await supa.from('group_settings').upsert({ chat_id: ctx.chat.id, antiflood_enabled: v === 'on' });
+  await ctx.reply(`Anti-flood ${v === 'on' ? 'diaktifkan' : 'dinonaktifkan'}.`);
+});
+bot.command('setxp', async (ctx) => {
+  if (butuhSupa(ctx)) return;
+  if (!await hasGroupPerm(ctx, ctx.from.id, 'group.settings.manage')) return ctx.reply('Tidak memiliki izin.');
+  const v = argTeks(ctx).toLowerCase();
+  if (!['on', 'off'].includes(v)) return ctx.reply('Format: /setxp on atau /setxp off');
+  await supa.from('group_settings').upsert({ chat_id: ctx.chat.id, xp_enabled: v === 'on' });
+  await ctx.reply(`XP ${v === 'on' ? 'diaktifkan' : 'dinonaktifkan'}.`);
+});
+bot.command('modadd', async (ctx) => {
+  if (butuhSupa(ctx)) return;
+  if (!await hasGroupPerm(ctx, ctx.from.id, 'group.settings.manage')) return ctx.reply('Hanya admin grup yang dapat menambahkan moderator.');
+  const userId = Number(argTeks(ctx).split(/\s+/)[0]);
+  if (!Number.isSafeInteger(userId)) return ctx.reply('Format: /modadd USER_ID');
+  const { error } = await supa.from('group_moderators').upsert({ chat_id: ctx.chat.id, user_id: userId, granted_by: ctx.from.id, permissions: ['group.members.moderate'] });
+  await ctx.reply(error ? 'Gagal menambahkan moderator.' : `Moderator ${userId} ditambahkan dengan izin moderasi anggota.`);
+});
+bot.command('modremove', async (ctx) => {
+  if (butuhSupa(ctx)) return;
+  if (!await hasGroupPerm(ctx, ctx.from.id, 'group.settings.manage')) return ctx.reply('Tidak memiliki izin.');
+  const userId = Number(argTeks(ctx));
+  if (!Number.isSafeInteger(userId)) return ctx.reply('Format: /modremove USER_ID');
+  await supa.from('group_moderators').delete().eq('chat_id', ctx.chat.id).eq('user_id', userId);
+  await ctx.reply('Moderator dihapus dari grup ini.');
+});
+bot.command('warn', async (ctx) => {
+  if (butuhSupa(ctx)) return;
+  const target = ctx.message.reply_to_message?.from;
+  if (!target) return ctx.reply('Balas pesan anggota yang ingin diberi warning. Contoh: reply pesan lalu /warn alasan');
+  if (!await hasGroupPerm(ctx, ctx.from.id, 'group.members.moderate')) return ctx.reply('Kamu tidak memiliki izin moderasi.');
+  const reason = argTeks(ctx) || 'Tidak ada alasan';
+  const { error } = await supa.from('warnings').insert({ chat_id: ctx.chat.id, user_id: target.id, moderator_id: ctx.from.id, reason });
+  if (error) return ctx.reply('Gagal menyimpan warning.');
+  const { count } = await supa.from('warnings').select('*', { count: 'exact', head: true }).eq('chat_id', ctx.chat.id).eq('user_id', target.id);
+  await logMod(ctx.chat.id, ctx.from.id, target.id, 'warn', reason);
+  await ctx.reply(`⚠️ Warning diberikan kepada ${target.first_name}. Total warning: ${count ?? 1}.`);
+});
+bot.command('mute', async (ctx) => {
+  const target = ctx.message.reply_to_message?.from;
+  if (!target) return ctx.reply('Reply pesan target lalu /mute 10m [alasan].');
+  if (!await hasGroupPerm(ctx, ctx.from.id, 'group.members.moderate')) return ctx.reply('Tidak memiliki izin.');
+  const match = /^(\d+)(m|h|d)?(?:\s+(.+))?$/i.exec(argTeks(ctx));
+  if (!match) return ctx.reply('Format: /mute 10m alasan');
+  const amount = Number(match[1]); const unit = (match[2] || 'm').toLowerCase();
+  const seconds = amount * (unit === 'h' ? 3600 : unit === 'd' ? 86400 : 60);
+  if (seconds < 60 || seconds > 2592000) return ctx.reply('Durasi harus 1 menit sampai 30 hari.');
+  try {
+    await ctx.telegram.restrictChatMember(ctx.chat.id, target.id, { can_send_messages: false, can_send_audios: false, can_send_documents: false, can_send_photos: false, can_send_videos: false, can_send_video_notes: false, can_send_voice_notes: false, can_send_polls: false, can_send_other_messages: false, can_add_web_page_previews: false }, { until_date: Math.floor(Date.now() / 1000) + seconds });
+    await logMod(ctx.chat.id, ctx.from.id, target.id, 'mute', match[3] || '');
+    await ctx.reply(`🔇 ${target.first_name} dibisukan selama ${match[1]}${unit}.`);
+  } catch (e) { await ctx.reply('Gagal mute. Pastikan bot admin dan punya izin Restrict Members.'); }
+});
+bot.command('unmute', async (ctx) => {
+  const target = ctx.message.reply_to_message?.from;
+  if (!target) return ctx.reply('Reply pesan target lalu /unmute.');
+  if (!await hasGroupPerm(ctx, ctx.from.id, 'group.members.moderate')) return ctx.reply('Tidak memiliki izin.');
+  try {
+    await ctx.telegram.restrictChatMember(ctx.chat.id, target.id, { can_send_messages: true, can_send_audios: true, can_send_documents: true, can_send_photos: true, can_send_videos: true, can_send_video_notes: true, can_send_voice_notes: true, can_send_polls: true, can_send_other_messages: true, can_add_web_page_previews: true });
+    await logMod(ctx.chat.id, ctx.from.id, target.id, 'unmute');
+    await ctx.reply(`🔊 ${target.first_name} dapat mengirim pesan kembali.`);
+  } catch (e) { await ctx.reply('Gagal unmute. Periksa izin bot.'); }
+});
+bot.command('ban', async (ctx) => {
+  const target = ctx.message.reply_to_message?.from;
+  if (!target) return ctx.reply('Reply pesan target lalu /ban [alasan].');
+  if (!await hasGroupPerm(ctx, ctx.from.id, 'group.members.moderate')) return ctx.reply('Tidak memiliki izin.');
+  try {
+    await ctx.telegram.banChatMember(ctx.chat.id, target.id);
+    await logMod(ctx.chat.id, ctx.from.id, target.id, 'ban', argTeks(ctx));
+    await ctx.reply(`⛔ ${target.first_name} dikeluarkan dari grup.`);
+  } catch (e) { await ctx.reply('Gagal ban. Pastikan bot memiliki izin Ban Users.'); }
+});
+bot.command('unban', async (ctx) => {
+  if (!await hasGroupPerm(ctx, ctx.from.id, 'group.members.moderate')) return ctx.reply('Tidak memiliki izin.');
+  const id = Number(argTeks(ctx));
+  if (!Number.isSafeInteger(id)) return ctx.reply('Format: /unban TELEGRAM_USER_ID');
+  try {
+    await ctx.telegram.unbanChatMember(ctx.chat.id, id, { only_if_banned: true });
+    await logMod(ctx.chat.id, ctx.from.id, id, 'unban');
+    await ctx.reply('Pengguna berhasil di-unban.');
+  } catch (e) { await ctx.reply('Gagal unban.'); }
+});
+bot.command('owner', async (ctx) => {
+  if (!isBotOwner(ctx)) return ctx.reply('Perintah ini khusus owner bot.');
+  if (butuhSupa(ctx)) return;
+  const { count } = await supa.from('groups').select('*', { count: 'exact', head: true });
+  await ctx.reply(`👑 OWNER CONTROL CENTER\nGrup terdaftar: ${count ?? 0}\n\n/ownerstats — statistik\n/broadcast — pengumuman ke semua grup`, { reply_markup: { inline_keyboard: [[{ text: 'Refresh statistik', callback_data: 'owner:stats' }]] } });
+});
+bot.command('ownerstats', async (ctx) => {
+  if (!isBotOwner(ctx)) return ctx.reply('Khusus owner bot.');
+  if (butuhSupa(ctx)) return;
+  const { count: groups } = await supa.from('groups').select('*', { count: 'exact', head: true });
+  const { count: members } = await supa.from('members').select('*', { count: 'exact', head: true });
+  await ctx.reply(`📊 GLOBAL STATS\nGrup: ${groups ?? 0}\nAnggota tercatat: ${members ?? 0}`);
+});
+bot.command('broadcast', async (ctx) => {
+  if (!isBotOwner(ctx)) return ctx.reply('Khusus owner bot.');
+  if (butuhSupa(ctx)) return;
+  const message = argTeks(ctx);
+  if (!message) return ctx.reply('Format: /broadcast pesan pengumuman');
+  const { data, error } = await supa.from('groups').select('chat_id');
+  if (error || !data) return ctx.reply('Tidak bisa mengambil daftar grup.');
+  let sent = 0, failed = 0;
+  for (const row of data) {
+    try { await ctx.telegram.sendMessage(Number(row.chat_id), `📢 PENGUMUMAN OWNER\n\n${message}`); sent++; } catch (e) { failed++; }
+  }
+  await ctx.reply(`Broadcast selesai. Berhasil: ${sent}, gagal: ${failed}.`);
+});
+bot.action(/^toggle:(welcome|antiflood|xp)$/, async (ctx) => {
+  if (!supa) return ctx.answerCbQuery('Supabase belum dikonfigurasi.');
+  if (!await hasGroupPerm(ctx, ctx.from.id, 'group.settings.manage')) return ctx.answerCbQuery('Akses ditolak.', true);
+  const key = ctx.match[1];
+  const column = key === 'welcome' ? 'welcome_enabled' : key === 'antiflood' ? 'antiflood_enabled' : 'xp_enabled';
+  const { data } = await supa.from('group_settings').select(column).eq('chat_id', ctx.chat.id).maybeSingle();
+  const nextVal = !data?.[column];
+  const { error } = await supa.from('group_settings').upsert({ chat_id: ctx.chat.id, [column]: nextVal });
+  await ctx.answerCbQuery(error ? 'Gagal menyimpan.' : `Berhasil: ${nextVal ? 'ON' : 'OFF'}`);
+});
+bot.action('show:modules', async (ctx) => { await ctx.answerCbQuery(); await ctx.reply('Modul: Protection, Welcome, Social/XP, Games, Utility, Confession, AI, Marketplace, Media, Analytics, Automation, Admin.'); });
+bot.action('owner:stats', async (ctx) => {
+  if (!isBotOwner(ctx)) return ctx.answerCbQuery('Akses ditolak.', true);
+  if (!supa) return ctx.answerCbQuery('Supabase belum dikonfigurasi.', true);
+  const { count } = await supa.from('groups').select('*', { count: 'exact', head: true });
+  await ctx.answerCbQuery(`Grup terdaftar: ${count ?? 0}`, true);
+});
+bot.on('new_chat_members', async (ctx) => {
+  if (!supa || !isGrup(ctx)) return;
+  const { data: settings } = await supa.from('group_settings').select('welcome_enabled').eq('chat_id', ctx.chat.id).maybeSingle();
+  if (settings?.welcome_enabled === false) return;
+  for (const member of ctx.message.new_chat_members) {
+    if (member.is_bot) continue;
+    await supa.from('members').upsert({ chat_id: ctx.chat.id, user_id: member.id, username: member.username || null, first_name: member.first_name, last_name: member.last_name || null, last_seen_at: new Date().toISOString() }, { onConflict: 'chat_id,user_id' });
+    await supa.from('member_xp').upsert({ chat_id: ctx.chat.id, user_id: member.id }, { onConflict: 'chat_id,user_id', ignoreDuplicates: true });
+    await ctx.reply(`🎉 Selamat datang, ${member.first_name}!\nSilakan baca /rules dan kenali komunitas ini.`);
+  }
+});
+bot.on('left_chat_member', async (ctx) => {
+  if (!supa || !isGrup(ctx)) return;
+  const { data } = await supa.from('group_settings').select('goodbye_enabled').eq('chat_id', ctx.chat.id).maybeSingle();
+  if (data?.goodbye_enabled) await ctx.reply(`Sampai jumpa, ${ctx.message.left_chat_member.first_name}!`);
+});
+
 // 409 Conflict terjadi kalau instance lama masih polling saat deployment baru mulai.
 // Launch tidak di-await, supaya log online langsung tercetak dan retry 409 tetap jalan.
 console.log('Bot Telegram MIYOO STORE online!');
@@ -798,6 +1074,26 @@ bot.telegram.setMyCommands([
   { command: 'pdfinfo', description: 'Info file PDF (balas PDF)' },
   { command: 'mp3', description: 'Ubah voice/audio/video jadi MP3' },
   { command: 'videomp3', description: 'Ambil audio video jadi MP3' },
+  { command: 'myid', description: 'Lihat Telegram ID kamu' },
+  { command: 'setup', description: 'Setup grup (admin grup)' },
+  { command: 'dashboard', description: 'Dashboard grup (admin grup)' },
+  { command: 'rules', description: 'Peraturan grup' },
+  { command: 'setrules', description: 'Atur peraturan grup' },
+  { command: 'setwelcome', description: 'Atur welcome on/off' },
+  { command: 'setantiflood', description: 'Atur anti-flood on/off' },
+  { command: 'setxp', description: 'Atur XP on/off' },
+  { command: 'warn', description: 'Beri warning (balas pesan target)' },
+  { command: 'mute', description: 'Bisukan anggota (balas pesan target)' },
+  { command: 'unmute', description: 'Buka mute anggota' },
+  { command: 'ban', description: 'Keluarkan anggota (balas pesan target)' },
+  { command: 'unban', description: 'Buka blokir anggota' },
+  { command: 'modadd', description: 'Tambah moderator grup' },
+  { command: 'modremove', description: 'Hapus moderator grup' },
+  { command: 'profile', description: 'Profil & XP anggota' },
+  { command: 'rank', description: 'Leaderboard grup' },
+  { command: 'owner', description: 'Panel owner bot' },
+  { command: 'ownerstats', description: 'Statistik global bot' },
+  { command: 'broadcast', description: 'Pengumuman ke semua grup' },
 ]).catch((e) => console.log('Gagal set menu perintah:', e.message));
 const tryLaunch = (attempt) => {
   bot.launch({ dropPendingUpdates: true }).catch((e) => {
