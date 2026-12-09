@@ -17,6 +17,9 @@ const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 if (!TOKEN) { console.error('Isi TELEGRAM_BOT_TOKEN dulu.'); process.exit(1); }
 
 const STORE_URL = 'https://miyoo-store.vercel.app';
+// Marketplace Mini App untuk MAX BOT (service telegram-marketplace di Railway).
+// Tombol Marketplace di keyboard membuka Mini App ini langsung dari chat Max.
+const MARKETPLACE_URL = 'https://telegram-marketplace-production-8cddfe1a.up.railway.app';
 const OWNER_WA = '6281533278757';
 const OWNER_WA_LINK = `https://wa.me/${OWNER_WA}`;
 const ADMIN_ID = process.env.ADMIN_TELEGRAM_ID || '';
@@ -71,11 +74,13 @@ Bot buat main-main, seru-seruan, dan santai.
 
 🎵 /lagu judul — cari lagu
 🎬 /anime judul — link anime + cuplikan
+🛍️ /marketplace — buka Marketplace
 🛠️ /tools — kompres foto, QR, ubah teks
 🎵 /mp3 — ubah voice/video jadi MP3
 💘 /jodoh nama1 nama2 — cek jodoh`;
 
 const mainKeyboard = Markup.keyboard([
+  [Markup.button.webApp('🛍️ Marketplace', MARKETPLACE_URL)],
   ['💬 CS'],
   ['🎵 Lagu', '🎬 Anime'],
   ['🛠️ Tools'],
@@ -97,6 +102,7 @@ const getProduct = (arg) => {
 const bot = new Telegraf(TOKEN);
 bot.start((ctx) => { if (isAdmin(ctx)) saveOwnerId(ctx.from.id); return sendWelcome(ctx); });
 bot.command('menu', (ctx) => replyMenu(ctx, MENU_TEXT));
+bot.command('marketplace', (ctx) => ctx.reply('🛍️ Marketplace MAX BOT\n\nBelanja & jualan dalam satu tempat. Buka Marketplace untuk lihat produk, buat toko, dan jualan.', { reply_markup: { inline_keyboard: [[{ text: '🛍️ Buka Marketplace', web_app: { url: MARKETPLACE_URL } }]] } }));
 bot.command('bantuan', (ctx) => replyMenu(ctx, MENU_TEXT));
 bot.command('help', (ctx) => replyMenu(ctx, MENU_TEXT));
 
@@ -1012,6 +1018,7 @@ bot.telegram.setMyCommands([
   { command: 'start', description: 'Mulai MAX BOT' },
   { command: 'menu', description: 'Lihat semua menu' },
   { command: 'cs', description: 'Customer service' },
+  { command: 'marketplace', description: 'Buka Marketplace' },
   { command: 'lagu', description: 'Cari lagu (contoh: /lagu judul)' },
   { command: 'unduh', description: 'Unduh audio dari link' },
   { command: 'anime', description: 'Cari anime (contoh: /anime One Piece)' },
