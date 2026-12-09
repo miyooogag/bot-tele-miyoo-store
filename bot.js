@@ -80,7 +80,7 @@ Bot buat main-main, seru-seruan, dan santai.
 💘 /jodoh nama1 nama2 — cek jodoh`;
 
 const mainKeyboard = Markup.keyboard([
-  [Markup.button.webApp('🛍️ Marketplace', MARKETPLACE_URL)],
+  ['🛍️ Marketplace'],
   ['💬 CS'],
   ['🎵 Lagu', '🎬 Anime'],
   ['🛠️ Tools'],
@@ -102,7 +102,15 @@ const getProduct = (arg) => {
 const bot = new Telegraf(TOKEN);
 bot.start((ctx) => { if (isAdmin(ctx)) saveOwnerId(ctx.from.id); return sendWelcome(ctx); });
 bot.command('menu', (ctx) => replyMenu(ctx, MENU_TEXT));
-bot.command('marketplace', (ctx) => ctx.reply('🛍️ Marketplace MAX BOT\n\nBelanja & jualan dalam satu tempat. Buka Marketplace untuk lihat produk, buat toko, dan jualan.', { reply_markup: { inline_keyboard: [[{ text: '🛍️ Buka Marketplace', web_app: { url: MARKETPLACE_URL } }]] } }));
+// Tombol 🛍️ Marketplace di keyboard sengaja dibuat tombol teks biasa, BUKAN
+// tombol WebApp langsung: di HP pengguna, WebApp yang dibuka dari tombol
+// keyboard tidak membawa data verifikasi Telegram (initData kosong), sehingga
+// Dashboard Toko selalu gagal verifikasi. Tombol teks ini membalas dengan
+// tombol inline "Buka Marketplace" (jalur yang sama seperti /marketplace),
+// dan jalur itu terbukti membawa initData dengan benar.
+const sendMarketplace = (ctx) => ctx.reply('🛍️ Marketplace MAX BOT\n\nBelanja & jualan dalam satu tempat. Buka Marketplace untuk lihat produk, buat toko, dan jualan.', { reply_markup: { inline_keyboard: [[{ text: '🛍️ Buka Marketplace', web_app: { url: MARKETPLACE_URL } }]] } });
+bot.command('marketplace', sendMarketplace);
+bot.hears('🛍️ Marketplace', sendMarketplace);
 bot.command('bantuan', (ctx) => replyMenu(ctx, MENU_TEXT));
 bot.command('help', (ctx) => replyMenu(ctx, MENU_TEXT));
 
