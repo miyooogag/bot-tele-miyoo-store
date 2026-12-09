@@ -866,13 +866,26 @@ bot.command('modules', (ctx) => ctx.reply('📦 MODUL COMMUNITY OS\n🛡 Protect
 bot.command('profile', async (ctx) => {
   if (butuhSupa(ctx)) return;
   const { data } = await supa.from('member_xp').select('xp,level,message_count').eq('chat_id', ctx.chat.id).eq('user_id', ctx.from.id).maybeSingle();
-  await ctx.reply(`👤 ${ctx.from.first_name}\nXP: ${data?.xp ?? 0}\nLevel: ${data?.level ?? 1}\nPesan: ${data?.message_count ?? 0}`);
+  const xp = data?.xp ?? 0;
+  const level = data?.level ?? 1;
+  const xpAwal = 100 * (level - 1) * (level - 1);
+  const xpTarget = 100 * level * level;
+  const persen = Math.min(100, Math.round(((xp - xpAwal) / Math.max(1, xpTarget - xpAwal)) * 100));
+  const bar = '▰'.repeat(Math.round(persen / 10)) + '▱'.repeat(10 - Math.round(persen / 10));
+  const gelar = level >= 10 ? '👑 LEGEND' : level >= 5 ? '💎 ELITE' : level >= 3 ? '🔥 PRO' : '🌱 NEWBIE';
+  const { count } = await supa.from('member_xp').select('*', { count: 'exact', head: true }).eq('chat_id', ctx.chat.id).gt('xp', xp);
+  const peringkat = (count ?? 0) + 1;
+  await ctx.reply(`👤 ${ctx.from.first_name}\n${gelar}\n⭐ Level: ${level}\n🏅 Peringkat: #${peringkat}\n⚡ XP: ${xp} / ${xpTarget}\n${bar} ${persen}%\n💬 Pesan: ${data?.message_count ?? 0}`);
 });
 bot.command('rank', async (ctx) => {
   if (butuhSupa(ctx)) return;
   const { data, error } = await supa.from('member_xp').select('user_id,xp,level').eq('chat_id', ctx.chat.id).order('xp', { ascending: false }).limit(10);
   if (error || !data?.length) return ctx.reply('Belum ada data leaderboard.');
-  await ctx.reply('🏆 LEADERBOARD\n' + data.map((m, i) => `${i + 1}. ID ${m.user_id} — ${m.xp} XP (Lv.${m.level})`).join('\n'));
+  const simbolRank = ['🥇', '🥈', '🥉', '✦', '◆', '▲', '●', '★', '✧', '○'];
+  const ids = data.map((m) => m.user_id);
+  const { data: anggota } = await supa.from('members').select('user_id,first_name').eq('chat_id', ctx.chat.id).in('user_id', ids);
+  const nama = Object.fromEntries((anggota || []).map((a) => [a.user_id, a.first_name]));
+  await ctx.reply('🏆 LEADERBOARD GRUP\n' + data.map((m, i) => `${simbolRank[i] || '•'} ${nama[m.user_id] || ('ID ' + m.user_id)} — ⚡ ${m.xp} XP · ⭐ Lv.${m.level}`).join('\n'));
 });
 bot.command('rules', async (ctx) => {
   if (butuhSupa(ctx)) return;
@@ -1073,8 +1086,18 @@ bot.on('new_chat_members', async (ctx) => {
     await supa.from('members').upsert({ chat_id: ctx.chat.id, user_id: member.id, username: member.username || null, first_name: member.first_name, last_name: member.last_name || null, last_seen_at: new Date().toISOString() }, { onConflict: 'chat_id,user_id' });
     await supa.from('member_xp').upsert({ chat_id: ctx.chat.id, user_id: member.id }, { onConflict: 'chat_id,user_id', ignoreDuplicates: true });
     const teks = (settings?.welcome_message || `🎉 Selamat datang, {nama}!\nSilakan baca /rules dan kenali komunitas ini.`).split('{nama}').join(member.first_name);
-    if (settings?.welcome_image_file_id) {
-      try { await ctx.replyWithPhoto(settings.welcome_image_file_id, { caption: teks }); continue; } catch (e) { console.error('gagal kirim foto welcome:', e.message); }
+    // Foto profil anggota baru (kalau ada), kalau tidak ada pakai gambar welcome
+    // yang disetting admin, kalau tidak ada juga kirim teks saja.
+    let fotoSambutan = settings?.welcome_image_file_id || null;
+    try {
+      const fotoProfil = await ctx.telegram.getUserProfilePhotos(member.id, { limit: 1 });
+      if (fotoProfil?.total_count > 0) {
+        const ukuran = fotoProfil.photos[0];
+        fotoSambutan = ukuran[ukuran.length - 1].file_id;
+      }
+    } catch (e) { console.error('gagal ambil foto profil:', e.message); }
+    if (fotoSambutan) {
+      try { await ctx.replyWithPhoto(fotoSambutan, { caption: teks }); continue; } catch (e) { console.error('gagal kirim foto welcome:', e.message); }
     }
     await ctx.reply(teks);
   }
