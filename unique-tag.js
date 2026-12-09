@@ -48,9 +48,18 @@ function cardText(card, duplicate) {
 function tagMenuKeyboard() {
   return { inline_keyboard: [
     [{ text: '🎰 Gacha', callback_data: 'tag:gacha' }, { text: '📚 Koleksi', callback_data: 'tag:collection' }],
+    [{ text: '👑 Klaim Tag', callback_data: 'tag:klaim' }, { text: '🔍 Cek Tag', callback_data: 'tag:cek' }],
     [{ text: '👑 Identitas', callback_data: 'tag:identity' }, { text: '🎟️ Tiket harian', callback_data: 'tag:daily' }],
-    [{ text: '📊 Statistik', callback_data: 'tag:stats' }],
+    [{ text: '📋 Katalog', callback_data: 'tag:list:1' }, { text: '📊 Statistik', callback_data: 'tag:stats' }],
   ] };
+}
+
+// Input tertunda: setelah menekan tombol Klaim/Cek Tag, pesan teks
+// berikutnya dari pengguna dianggap nama hashtag. Berlaku 5 menit.
+const pendingInput = new Map();
+const PENDING_TTL_MS = 5 * 60 * 1000;
+function cancelKeyboard() {
+  return { inline_keyboard: [[{ text: '❌ Batal', callback_data: 'tag:cancel' }]] };
 }
 
 function gachaMenuKeyboard() {
@@ -244,11 +253,7 @@ function setupUniqueTag(bot, supa, isBotOwner) {
   // Semua aksi memakai Telegram user ID pemanggil (ctx.from.id) — tombol
   // bekerja untuk yang menekannya. Pengecualian: kotak hadiah hanya boleh
   // dibuka pemilik summon (diperiksa di handler tag:reveal).
-  bot.command('klaim', async (ctx) => {
-    if (supaMissing(ctx, supa)) return;
-    await ensureUser(supa, ctx);
-    const raw = ctx.message.text.replace(/^\/klaim(@\w+)?\s*/i, '').trim();
-    if (!raw) return ctx.reply('Gunakan /klaim NAMA.\nContoh: /klaim KULKASBERJALAN\nLihat pilihan: /taglist');
+  async function runClaim(ctx, raw) {
     let tag;
     try { tag = normalizeTag(raw); } catch (e) { return ctx.reply(e.message); }
     const card = BY_TAG.get(tag);
@@ -262,6 +267,14 @@ function setupUniqueTag(bot, supa, isBotOwner) {
       claimed: `🎉 Identitas berhasil diklaim!\n\n${card.emoji} #${tag}\n${RARITY_LABELS[card.rarity]}`,
     };
     return ctx.reply(messages[result] || 'Klaim tidak dapat diproses.');
+  }
+
+  bot.command('klaim', async (ctx) => {
+    if (supaMissing(ctx, supa)) return;
+    await ensureUser(supa, ctx);
+    const raw = ctx.message.text.replace(/^\/klaim(@\w+)?\s*/i, '').trim();
+    if (!raw) return ctx.reply('Gunakan /klaim NAMA.\nContoh: /klaim KULKASBERJALAN\nLihat pilihan: /taglist');
+    await runClaim(ctx, raw);
   });
 
   bot.command('release', async (ctx) => {
@@ -270,10 +283,7 @@ function setupUniqueTag(bot, supa, isBotOwner) {
     await ctx.reply(data && data.length ? 'Identitas dilepas. Kartu koleksimu tetap tersimpan.' : 'Kamu belum punya identitas aktif.');
   });
 
-  bot.command('tag', async (ctx) => {
-    if (supaMissing(ctx, supa)) return;
-    const raw = ctx.message.text.replace(/^\/tag(@\w+)?\s*/i, '').trim();
-    if (!raw) return ctx.reply('Gunakan /tag NAMA.');
+  async function runCheckTag(ctx, raw) {
     let tag;
     try { tag = normalizeTag(raw); } catch (e) { return ctx.reply(e.message); }
     const card = BY_TAG.get(tag);
@@ -285,6 +295,13 @@ function setupUniqueTag(bot, supa, isBotOwner) {
       ownerText = prof ? prof.display_name + (prof.username ? ` (@${prof.username})` : '') : 'Pengguna ' + owner.owner_id;
     }
     await ctx.reply(`${card.emoji} #${tag}\n${RARITY_LABELS[card.rarity]} · ${card.category}\n${card.description}\nPemilik: ${ownerText}`);
+  }
+
+  bot.command('tag', async (ctx) => {
+    if (supaMissing(ctx, supa)) return;
+    const raw = ctx.message.text.replace(/^\/tag(@\w+)?\s*/i, '').trim();
+    if (!raw) return ctx.reply('Gunakan /tag NAMA.');
+    await runCheckTag(ctx, raw);
   });
 
   bot.command('taglist', async (ctx) => {
@@ -385,6 +402,28 @@ function setupUniqueTag(bot, supa, isBotOwner) {
     await ctx.reply(`📊 Katalog: ${CATALOG.length}\nPengguna: ${s.users}\nIdentitas: ${s.claimed}\nKartu: ${s.cards}`);
   });
 
+  // Tombol Klaim/Cek Tag: minta nama hashtag lewat pesan teks berikutnya.
+  bot.action('tag:klaim', async (ctx) => {
+    if (supaMissing(ctx, supa)) return;
+    await ctx.answerCbQuery();
+    pendingInput.set(ctx.from.id, { action: 'klaim', at: Date.now() });
+    await ctx.reply('👑 Klaim hashtag: ketik nama hashtag yang mau kamu klaim.\nContoh: KULKASBERJALAN\n\nLihat pilihan di /taglist.', { reply_markup: cancelKeyboard() });
+  });
+
+  bot.action('tag:cek', async (ctx) => {
+    if (supaMissing(ctx, supa)) return;
+    await ctx.answerCbQuery();
+    pendingInput.set(ctx.from.id, { action: 'tag', at: Date.now() });
+    await ctx.reply('🔍 Cek hashtag: ketik nama hashtag yang mau dicek.\nContoh: KULKASBERJALAN', { reply_markup: cancelKeyboard() });
+  });
+
+  bot.action('tag:cancel', async (ctx) => {
+    await ctx.answerCbQuery('Dibatalkan.');
+    pendingInput.delete(ctx.from.id);
+    try { await ctx.editMessageText(TAG_MENU_TEXT, { reply_markup: tagMenuKeyboard() }); }
+    catch (e) { await ctx.reply(TAG_MENU_TEXT, { reply_markup: tagMenuKeyboard() }); }
+  });
+
   bot.action('tag:summon', async (ctx) => { await doSummon(ctx, supa); });
 
   bot.action(/^tag:list:(\d+)$/, async (ctx) => {
@@ -445,6 +484,31 @@ function setupUniqueTag(bot, supa, isBotOwner) {
     // Foto terkirim: ubah pesan kotak hadiah menjadi penanda sudah dibuka.
     try { await ctx.editMessageText('🎁 Kotak hadiah sudah dibuka!'); } catch (e) {}
   });
+
+  // Dipanggil dari bot.on('text') di bot.js (sebelum handler CS): bila
+  // pengguna baru saja menekan tombol Klaim/Cek Tag, pesan teks
+  // berikutnya adalah nama hashtagnya. Kembalikan true bila pesan
+  // sudah ditangani di sini.
+  async function handlePendingText(ctx) {
+    if (!ctx.chat || ctx.chat.type === 'group' || ctx.chat.type === 'supergroup') return false;
+    const pending = pendingInput.get(ctx.from.id);
+    if (!pending) return false;
+    const text = (ctx.message.text || '').trim();
+    if (text.startsWith('/')) { pendingInput.delete(ctx.from.id); return false; }
+    if (Date.now() - pending.at > PENDING_TTL_MS) {
+      pendingInput.delete(ctx.from.id);
+      await ctx.reply('Waktu habis. Tekan tombolnya lagi ya.', { reply_markup: tagMenuKeyboard() });
+      return true;
+    }
+    pendingInput.delete(ctx.from.id);
+    if (supaMissing(ctx, supa)) return true;
+    await ensureUser(supa, ctx);
+    if (pending.action === 'klaim') await runClaim(ctx, text);
+    else await runCheckTag(ctx, text);
+    return true;
+  }
+
+  return handlePendingText;
 }
 
 module.exports = { setupUniqueTag, showTagMenu, _internals: { normalizeTag, chooseCard, CATALOG, RARITY_WEIGHTS } };

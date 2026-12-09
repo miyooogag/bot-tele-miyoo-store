@@ -637,6 +637,9 @@ bot.on('text', async (ctx, next) => {
     return;
   }
   if (isAdmin(ctx)) saveOwnerId(ctx.from.id);
+  // UNIQUE TAG: kalau user baru saja menekan tombol Klaim/Cek Tag,
+  // pesan teks berikutnya adalah nama hashtagnya.
+  if (typeof tagPendingText === 'function' && await tagPendingText(ctx)) return;
   // Pesan CS: teruskan langsung ke Owner, tanpa tampilkan username Owner
   if (csState.get(ctx.from.id)) {
     csState.delete(ctx.from.id);
@@ -669,7 +672,7 @@ const supa = (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY)
 const OWNER_IDS = new Set((process.env.OWNER_IDS || '').split(',').map((v) => Number(v.trim())).filter(Number.isSafeInteger));
 const isBotOwner = (ctx) => OWNER_IDS.has(ctx.from.id) || isAdmin(ctx);
 // ===== UNIQUE TAG — klaim hashtag global + gacha kartu, dipindah ke MAX BOT =====
-uniqueTag.setupUniqueTag(bot, supa, isBotOwner);
+const tagPendingText = uniqueTag.setupUniqueTag(bot, supa, isBotOwner);
 const argTeks = (ctx) => ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim();
 const isGrup = (ctx) => ctx.chat && (ctx.chat.type === 'group' || ctx.chat.type === 'supergroup');
 const butuhSupa = (ctx) => { if (!supa) { ctx.reply('Fitur grup belum aktif: Supabase belum dikonfigurasi di server bot.'); return true; } return false; };
