@@ -1,5 +1,5 @@
 // MAX BOT — khusus seller BEAST STORE.
-// Satu panel tombol: pricelist per kategori, Mini Store, order, panggil admin,
+// Satu panel tombol: pricelist per kategori, web BEAST STORE, order, panggil admin,
 // aturan, cara kerja, garansi, caption promo, FAQ, registrasi seller, panel owner.
 
 require('dotenv').config();
@@ -12,7 +12,7 @@ if (!process.env.TELEGRAM_BOT_TOKEN && require.main === module) {
 }
 
 const ADMIN_WA = '081533278757';
-const MINI_STORE_URL = 'https://beast-store-ruddy.vercel.app/mini-store.html';
+const BEAST_WEB_URL = 'https://beast-store-ruddy.vercel.app/';
 const OWNER_USERNAME = String(process.env.ADMIN_TELEGRAM_USERNAME || 'Miyoooo7b').replace(/^@/, '').toLowerCase();
 const OWNER_ID = process.env.ADMIN_TELEGRAM_ID ? String(process.env.ADMIN_TELEGRAM_ID) : null;
 const MAX_SELLERS = 2;
@@ -36,12 +36,13 @@ const bot = new Telegraf(TOKEN);
 let ownerChatId = OWNER_ID;
 const sellers = new Map(); // userId -> {id,name,username,store,contact,status,at}
 const orders = new Map(); // code -> order
+const webOrders = new Map(); // userId -> order web toko gratis pending
 const knownGroups = new Map(); // chatId -> title
 const pendingInput = new Map(); // userId -> {type, data}
 const orderDrafts = new Map(); // userId -> draft
 const pricelistPreviews = new Map(); // token -> {userId, items, expires}
 const cooldowns = new Map(); // key -> timestamp
-const stats = { welcome: 0, adminCalls: 0, ordersCreated: 0, ordersDone: 0, faq: 0, registrations: 0, spamDeleted: 0 };
+const stats = { welcome: 0, adminCalls: 0, ordersCreated: 0, ordersDone: 0, faq: 0, registrations: 0, webOrders: 0, spamDeleted: 0 };
 const DEFAULT_WELCOME = [
   '⚡━━━ SELAMAT DATANG ━━━⚡',
   'Halo {first_name} (@{username}) 👋',
@@ -119,7 +120,7 @@ async function sendLong(ctx, text, markup) {
   }
 }
 
-// ---------- kategori (mapping sama Mini Store) ----------
+// ---------- kategori (mapping sama web BEAST STORE) ----------
 const CATEGORIES = [
   { key: 'Streaming', label: '🎬 APK Streaming' },
   { key: 'Editing', label: '🎨 APK Editing' },
@@ -249,13 +250,13 @@ const TEXT = {
 };
 
 const FAQ = {
-  join: ['🤝 Cara gabung reseller', 'Kuota hanya 2 reseller pemula. Ketik /register di chat pribadi bot ini, isi nama toko + WA/username, lalu tunggu persetujuan bang admin. Tanpa stok, tanpa biaya pendaftaran, dibimbing dari nol.'],
+  join: ['🤝 Cara gabung reseller', 'Kuota hanya 2 reseller pemula. Isi format daftar reseller di bawah pesan welcome grup, atau ketik /register di chat pribadi bot ini, lalu tunggu persetujuan bang admin. Tanpa stok, tanpa biaya pendaftaran, dibimbing dari nol.'],
   order: ['🛒 Cara order', 'Reseller terdaftar tekan tombol Buat Order di menu /seller, pilih kategori, produk, varian, dan jumlah. Bayar dulu ke admin dengan harga normal katalog, baru produk diproses.'],
   bayar: ['💳 Pembayaran', 'Pembayaran DANA manual setelah bang admin konfirmasi. Tidak ada pembayaran otomatis di bot ini.'],
   garansi: ['🛡️ Garansi', TEXT.garansi],
   bf: ['◆ BF only itu apa?', 'BF = backfree. Garansi BF only hanya menanggung premium hilang/akun balik gratis. Tidak menanggung banned, disable, limit, atau tidak bisa login.'],
   jam: ['🕗 Jam operasional', 'BEAST STORE buka 08.00–23.00 WIB. Di luar jam itu pesan tetap diterima dan dibalas saat jam operasional.'],
-  web: ['🌐 Web gratis reseller', 'Reseller terpilih dibantu web toko gratis. Siapkan nama toko, logo, nomor WA order, QR pembayaran, dan harga jualmu sendiri.'],
+  web: ['🌐 Web gratis reseller', 'Reseller yang sudah disetujui bisa tekan tombol 🎁 Order Web Toko Gratis di Menu Seller, isi data tokonya satu-satu, lalu ordernya diteruskan ke bang admin. Siapkan nama toko, logo, nomor WA order, QR pembayaran, dan harga jualmu sendiri.'],
 };
 
 function faqAnswerFor(text) {
@@ -277,14 +278,15 @@ const detectAdminPhrase = (text) => ADMIN_PHRASE.test(String(text || ''));
 // ---------- tombol ----------
 function storeButton(ctx) {
   return isPrivate(ctx)
-    ? Markup.button.webApp('🛍️ Mini Store', MINI_STORE_URL)
-    : Markup.button.url('🛍️ Mini Store', MINI_STORE_URL);
+    ? Markup.button.webApp('🌐 Buka Web BEAST STORE', BEAST_WEB_URL)
+    : Markup.button.url('🌐 Buka Web BEAST STORE', BEAST_WEB_URL);
 }
 
 function sellerPanelMarkup(ctx) {
   const rows = [
     [Markup.button.callback('📋 Pricelist per Kategori', 'pl:menu'), storeButton(ctx)],
     [Markup.button.callback('🛒 Buat Order', 'ord:start'), Markup.button.callback('🔔 Panggil Admin', 'admin:call')],
+    [Markup.button.callback('🎁 Order Web Toko Gratis', 'web:start')],
     [Markup.button.callback('📜 Aturan', 'info:aturan'), Markup.button.callback('🤝 Cara Kerja', 'info:cara')],
     [Markup.button.callback('🛡️ Garansi', 'info:garansi'), Markup.button.callback('📣 Caption Promo', 'info:promo')],
     [Markup.button.callback('❓ FAQ', 'faq:menu'), Markup.button.callback('📝 Daftar Seller', 'reg:start')],
@@ -321,7 +323,7 @@ async function showSellerPanel(ctx, edit = false) {
 function ownerPanelMarkup() {
   return Markup.inlineKeyboard([
     [Markup.button.callback('📋 Lihat Pricelist', 'pl:menu'), Markup.button.callback('✏️ Set Pricelist', 'own:setprice')],
-    [Markup.button.url('🛍️ Mini Store', MINI_STORE_URL), Markup.button.callback('👋 Setting Welcome', 'own:welcome')],
+    [Markup.button.url('🌐 Buka Web BEAST STORE', BEAST_WEB_URL), Markup.button.callback('👋 Setting Welcome', 'own:welcome')],
     [Markup.button.callback('👥 Daftar Seller', 'own:sellers'), Markup.button.callback('📊 Statistik', 'own:stats')],
     [Markup.button.callback('📢 Broadcast Grup', 'own:broadcast'), Markup.button.callback('⚡ Menu Seller', 'panel:seller')],
   ]);
@@ -347,7 +349,7 @@ async function showOwnerPanel(ctx, edit = false) {
 async function showPricelistMenu(ctx, edit = false) {
   const products = await fetchCatalog();
   if (!products.length) {
-    const text = `Pricelist belum bisa dimuat. Cek Mini Store: ${MINI_STORE_URL}\nAtau chat WA bang admin ${ADMIN_WA}.`;
+    const text = `Pricelist belum bisa dimuat. Cek web BEAST STORE: ${BEAST_WEB_URL}\nAtau chat WA bang admin ${ADMIN_WA}.`;
     return edit ? safeEdit(ctx, text) : ctx.reply(text);
   }
   const rows = [];
@@ -393,6 +395,13 @@ async function showAllPricelist(ctx) {
 }
 
 // ---------- panggil admin ----------
+function messageLink(ctx) {
+  if (isGroup(ctx) && ctx.chat.username && ctx.message?.message_id) {
+    return `https://t.me/${ctx.chat.username}/${ctx.message.message_id}`;
+  }
+  return null;
+}
+
 async function callAdmin(ctx, need) {
   rememberOwner(ctx);
   const user = ctx.from;
@@ -406,10 +415,7 @@ async function callAdmin(ctx, need) {
   }
   const target = ownerChatId || OWNER_ID;
   const groupName = isGroup(ctx) ? (ctx.chat.title || '-') : 'Chat pribadi bot';
-  let msgLink = null;
-  if (isGroup(ctx) && ctx.chat.username && ctx.message?.message_id) {
-    msgLink = `https://t.me/${ctx.chat.username}/${ctx.message.message_id}`;
-  }
+  const msgLink = messageLink(ctx);
   const lines = [
     owner ? '🔔 TES panggil admin' : '🔔 Seller memanggil admin',
     '',
@@ -448,6 +454,40 @@ const RESELLER_FORMAT = [
   'Nama toko:',
   'Promosi lewat:',
 ].join('\n');
+
+const RESELLER_FIELDS = [
+  { key: 'name', label: 'Nama' },
+  { key: 'wa', label: 'Nomor WA' },
+  { key: 'telegram', label: 'Username Telegram' },
+  { key: 'store', label: 'Nama toko' },
+  { key: 'promo', label: 'Promosi lewat' },
+];
+
+// Deteksi format daftar reseller terisi (header boleh ada/tidak, urutan label sama).
+// Mengembalikan null bila bukan format, atau {fields, missing, complete, empty, hasHeader}.
+function parseResellerFormat(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  const hasHeader = lines.some((line) => /FORMAT\s+DAFTAR\s+RESELLER\s+BEAST\s+STORE/i.test(line));
+  const found = [];
+  const fields = {};
+  for (const rawLine of lines) {
+    const m = rawLine.trim().match(/^\**\s*(Nama toko|Nomor WA|Username Telegram|Promosi lewat|Nama)\s*\**\s*[:：]\s*(.*?)\s*$/i);
+    if (!m) continue;
+    const def = RESELLER_FIELDS.find((f) => f.label.toLowerCase() === m[1].toLowerCase());
+    if (!def) continue;
+    found.push(def.key);
+    let value = m[2].replace(/\**\s*$/, '').trim();
+    if (/^[-–—.]+$/.test(value) || /^(belum|kosong|tidak ada)$/i.test(value)) value = '';
+    if (!(def.key in fields) || (!fields[def.key] && value)) fields[def.key] = value;
+  }
+  const uniqueOrder = [...new Set(found)];
+  const expected = RESELLER_FIELDS.map((f) => f.key).filter((k) => uniqueOrder.includes(k));
+  if (!uniqueOrder.every((k, i) => k === expected[i])) return null; // urutan label tidak sama
+  if (!hasHeader && uniqueOrder.length < 2) return null; // chat biasa, bukan format
+  const missing = RESELLER_FIELDS.filter((f) => !fields[f.key]).map((f) => f.label);
+  const empty = RESELLER_FIELDS.every((f) => !fields[f.key]);
+  return { fields, missing, complete: missing.length === 0, empty, hasHeader };
+}
 
 const escapeHtml = (value) => String(value ?? '')
   .replaceAll('&', '&amp;')
@@ -492,6 +532,7 @@ function truncateHtmlText(text, maxLength) {
 
 const welcomeMarkup = () => Markup.inlineKeyboard([
   [Markup.button.callback('📋 Pricelist', 'pl:menu'), Markup.button.callback('⚡ Menu Seller', 'panel:seller')],
+  [Markup.button.callback('🎁 Order Web Toko Gratis', 'web:start')],
   [Markup.button.callback('🔔 Panggil Admin', 'admin:call')],
 ]);
 
@@ -613,9 +654,160 @@ async function handleRegisterInput(ctx, text) {
       sent = true;
     } catch (_) {}
   }
+  rec.notified = sent;
   return ctx.reply(sent
     ? 'Pendaftaranmu sudah dikirim ke bang admin ✅ Ditunggu persetujuannya ya.'
     : `Pendaftaranmu tersimpan, tapi DM admin belum terkirim. Kabari bang admin di WA ${ADMIN_WA} ya.`);
+}
+
+// Format daftar terisi (dari welcome grup / chat pribadi) -> simpan pending + teruskan ke admin.
+function replyTagged(ctx, message) {
+  return ctx.reply(`${mentionMember(ctx.from)}, ${message}`, { parse_mode: 'HTML' });
+}
+
+function registrationOwnerLines(ctx, fields, title) {
+  const msgLink = messageLink(ctx);
+  return [
+    title, '',
+    `Nama: ${fields.name}`,
+    `Nomor WA: ${fields.wa}`,
+    `Username Telegram: ${fields.telegram}`,
+    `Nama toko: ${fields.store}`,
+    `Promosi lewat: ${fields.promo}`, '',
+    `Pengirim Telegram: ${userLabel(ctx.from)}`,
+    `ID: ${ctx.from.id}`,
+    `Grup asal: ${isGroup(ctx) ? `${ctx.chat.title || '-'} (${ctx.chat.id})` : 'Chat pribadi bot'}`,
+    `Waktu: ${nowWIB()}`,
+    `Seller aktif sekarang: ${approvedCount()}/${MAX_SELLERS}`,
+    ...(msgLink ? [`Link pesan: ${msgLink}`] : []),
+  ];
+}
+
+async function notifyOwnerRegistration(ctx, rec) {
+  const target = ownerChatId || OWNER_ID;
+  if (!target) { rec.notified = false; return false; }
+  const rows = [[
+    Markup.button.callback('✅ Setujui', `reg:approve:${rec.id}`),
+    Markup.button.callback('❌ Tolak', `reg:reject:${rec.id}`),
+  ]];
+  const extra = [];
+  if (ctx.from.username) extra.push(Markup.button.url('💬 Chat Pendaftar', `https://t.me/${ctx.from.username}`));
+  const msgLink = messageLink(ctx);
+  if (msgLink) extra.push(Markup.button.url('🔗 Lihat Pesan di Grup', msgLink));
+  if (extra.length) rows.push(extra);
+  try {
+    await bot.telegram.sendMessage(target,
+      registrationOwnerLines(ctx, rec.registration, '📝 Pendaftaran Reseller Baru').join('\n'),
+      Markup.inlineKeyboard(rows));
+    rec.notified = true;
+    return true;
+  } catch (_) {
+    rec.notified = false;
+    return false;
+  }
+}
+
+async function notifyOwnerSlotFull(ctx, fields) {
+  const target = ownerChatId || OWNER_ID;
+  if (!target) return false;
+  const rows = [];
+  const extra = [];
+  if (ctx.from.username) extra.push(Markup.button.url('💬 Chat Pendaftar', `https://t.me/${ctx.from.username}`));
+  const msgLink = messageLink(ctx);
+  if (msgLink) extra.push(Markup.button.url('🔗 Lihat Pesan di Grup', msgLink));
+  if (extra.length) rows.push(extra);
+  try {
+    await bot.telegram.sendMessage(target, [
+      ...registrationOwnerLines(ctx, fields, '📝 Pendaftar Reseller Saat Slot Penuh'),
+      '',
+      'Slot seller sudah penuh, pendaftaran ini tidak disimpan sebagai pending.',
+    ].join('\n'), rows.length ? Markup.inlineKeyboard(rows) : {});
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+// Mengembalikan true bila pesan adalah format daftar (sudah ditangani / sengaja diabaikan).
+async function handleResellerFormat(ctx, text) {
+  const parsed = parseResellerFormat(text);
+  if (!parsed) return false;
+  if (!ctx.from || ctx.from.is_bot || isOwner(ctx)) return true; // bot/owner tidak memicu
+  if (parsed.empty) return true; // format kosong dari welcome tidak memicu apa pun
+  if (isGroup(ctx)) knownGroups.set(String(ctx.chat.id), ctx.chat.title || '-');
+
+  if (!parsed.complete) {
+    const key = `regformat-incomplete:${ctx.chat.id}:${ctx.from.id}:${parsed.missing.join(',')}`;
+    if (!cooldownHit(key, 30000)) {
+      await replyTagged(ctx, `format daftarmu belum lengkap. Yang belum diisi: ${parsed.missing.join(', ')}. `
+        + 'Isi lalu kirim lagi format lengkapnya ya.');
+    }
+    return true;
+  }
+
+  const fields = parsed.fields;
+  const existing = sellers.get(String(ctx.from.id));
+
+  if (existing?.status === 'approved') {
+    pendingInput.delete(String(ctx.from.id));
+    if (!cooldownHit(`regformat-approved:${ctx.from.id}`, 60000)) {
+      await replyTagged(ctx, 'kamu sudah terdaftar sebagai seller BEAST STORE ✅ Ketik /seller buat menu.');
+    }
+    return true;
+  }
+
+  if (existing?.status === 'pending') {
+    pendingInput.delete(String(ctx.from.id));
+    if (existing.notified) {
+      if (!cooldownHit(`regformat-duplicate:${ctx.from.id}`, 60000)) {
+        await replyTagged(ctx, 'format pendaftaranmu sudah diterima dan sudah diteruskan ke admin ⏳ '
+          + 'Tunggu persetujuannya ya, tidak perlu kirim ulang.');
+      }
+      return true;
+    }
+    // DM admin sebelumnya gagal: perbarui data lalu coba teruskan lagi (anti-spam 1 menit).
+    if (cooldownHit(`regformat-retry:${ctx.from.id}`, 60000)) return true;
+    Object.assign(existing, {
+      name: fields.name, username: ctx.from.username || null,
+      store: fields.store, contact: fields.wa, registration: fields,
+    });
+    const sentRetry = await notifyOwnerRegistration(ctx, existing);
+    await replyTagged(ctx, sentRetry
+      ? 'format pendaftaranmu diterima dan sudah diteruskan ke admin ✅ Tunggu persetujuannya ya.'
+      : `format pendaftaranmu diterima, tapi belum terkirim ke admin. Tolong kabari bang admin di WA ${ADMIN_WA} ya.`);
+    return true;
+  }
+
+  if (approvedCount() >= MAX_SELLERS) {
+    pendingInput.delete(String(ctx.from.id));
+    if (cooldownHit(`regformat-full-reply:${ctx.from.id}`, 60000)) return true;
+    let note = '';
+    const dmKey = `regformat-full-dm:${ctx.from.id}`;
+    if (!cooldownHit(dmKey, 10 * 60 * 1000)) {
+      const sentFull = await notifyOwnerSlotFull(ctx, fields);
+      if (!sentFull) {
+        cooldowns.delete(dmKey);
+        note = ` Info ke admin belum terkirim, boleh kabari bang admin di WA ${ADMIN_WA} ya.`;
+      }
+    }
+    await replyTagged(ctx, `maaf, slot reseller BEAST STORE sudah penuh (${MAX_SELLERS} orang) 🙏 `
+      + `Pendaftaranmu belum bisa disimpan saat ini.${note}`);
+    return true;
+  }
+
+  const rec = {
+    id: String(ctx.from.id), name: fields.name, username: ctx.from.username || null,
+    store: fields.store, contact: fields.wa, registration: fields,
+    status: 'pending', at: nowWIB(), notified: false,
+  };
+  sellers.set(rec.id, rec);
+  stats.registrations++;
+  pendingInput.delete(String(ctx.from.id));
+  const sent = await notifyOwnerRegistration(ctx, rec);
+  await replyTagged(ctx, sent
+    ? 'format pendaftaranmu diterima dan sudah diteruskan ke admin ✅ Tunggu persetujuannya ya.'
+    : `format pendaftaranmu diterima, tapi belum terkirim ke admin. Tolong kabari bang admin di WA ${ADMIN_WA} ya.`);
+  return true;
 }
 
 async function decideSeller(ctx, userId, approve) {
@@ -633,6 +825,155 @@ async function decideSeller(ctx, userId, approve) {
       ? '🎉 Kamu diterima jadi seller BEAST STORE!\nKetik /seller buat buka menu, /pricelist buat harga, dan tombol Buat Order buat order ke admin.\nSelamat bergabung, dibimbing dari nol ya 💜'
       : 'Maaf, pendaftaran seller kamu belum bisa diterima saat ini 🙏 Terima kasih sudah minat gabung BEAST STORE.');
   } catch (_) {}
+}
+
+// ---------- order web toko gratis (khusus reseller disetujui) ----------
+const WEB_ORDER_STEPS = [
+  { key: 'store', label: 'Nama toko', prompt: 'Nama tokonya apa? Contoh: Sinta Store' },
+  { key: 'username', label: 'Username toko', prompt: 'Username tokonya apa? Contoh: @sintastore (boleh tanpa @)' },
+  { key: 'wa', label: 'Nomor WA order', prompt: 'Nomor WA buat order pembeli berapa? Contoh: 0812xxxxxxxx' },
+  { key: 'theme', label: 'Warna/tema', prompt: 'Warna/tema webnya mau apa? Contoh: hitam ungu' },
+  { key: 'bio', label: 'Bio toko', prompt: 'Bio tokonya tulis apa? Contoh: APK premium bergaransi, fast respon' },
+  { key: 'hours', label: 'Jam operasional', prompt: 'Jam operasionalnya jam berapa? Contoh: 08.00–23.00 WIB' },
+  { key: 'products', label: 'Produk + harga jual', prompt: 'Produk + harga jual kamu apa aja? Boleh tulis “ikut katalog BEAST STORE” kalau mau sama.' },
+  { key: 'notes', label: 'Catatan/logo/QR', prompt: 'Catatan tambahan, logo, atau QR pembayaran boleh menyusul. Tulis catatannya, atau ketik - kalau belum ada.' },
+];
+const canOrderWeb = (ctx) => isOwner(ctx) || isApprovedSeller(ctx.from);
+const webCancelMarkup = () => Markup.inlineKeyboard([[Markup.button.callback('❌ Batal', 'web:cancel')]]);
+
+function webOrderSummary(answers) {
+  return [
+    '🎁 ORDER WEB TOKO GRATIS',
+    'Khusus reseller BEAST STORE yang sudah disetujui.',
+    '',
+    ...WEB_ORDER_STEPS.map((s) => `${s.label}: ${answers[s.key] || '-'}`),
+  ].join('\n');
+}
+
+async function notifyOwnerWebOrder(ctx, rec) {
+  const target = ownerChatId || OWNER_ID;
+  if (!target) { rec.notified = false; return false; }
+  const rows = [];
+  if (ctx.from.username) {
+    rows.push([Markup.button.url('💬 Chat Reseller', `https://t.me/${ctx.from.username}`)]);
+  }
+  try {
+    await bot.telegram.sendMessage(target, [
+      '🎁 Order Web Toko Gratis Reseller', '',
+      ...WEB_ORDER_STEPS.map((s) => `${s.label}: ${rec.answers[s.key] || '-'}`), '',
+      `Reseller Telegram: ${userLabel(ctx.from)}`,
+      `ID: ${ctx.from.id}`,
+      `Waktu: ${nowWIB()}`,
+    ].join('\n'), rows.length ? Markup.inlineKeyboard(rows) : {});
+    rec.notified = true;
+    return true;
+  } catch (_) {
+    rec.notified = false;
+    return false;
+  }
+}
+
+async function startWebOrder(ctx) {
+  rememberOwner(ctx);
+  if (!canOrderWeb(ctx)) {
+    const status = sellers.get(String(ctx.from?.id))?.status;
+    const message = status === 'pending'
+      ? '🎁 Order Web Toko Gratis khusus reseller yang sudah disetujui. Pendaftaranmu masih menunggu persetujuan bang admin ya, setelah disetujui tombol ini bisa dipakai.'
+      : status === 'rejected'
+        ? '🎁 Order Web Toko Gratis khusus reseller yang sudah disetujui. Pendaftaranmu belum bisa diterima, boleh daftar lagi lewat tombol Daftar Seller ya.'
+        : '🎁 Order Web Toko Gratis khusus reseller yang sudah disetujui. Daftar seller dulu ya, setelah disetujui bang admin tombol ini bisa dipakai.';
+    return ctx.reply(message, Markup.inlineKeyboard([
+      [Markup.button.callback('📝 Daftar Seller', 'reg:start')],
+      [Markup.button.callback('⚡ Menu Seller', 'panel:seller')],
+    ]));
+  }
+  const existing = webOrders.get(String(ctx.from.id));
+  if (existing?.status === 'pending') {
+    if (existing.notified) {
+      if (!cooldownHit(`weborder-duplicate:${ctx.from.id}`, 60000)) {
+        return ctx.reply('🎁 Order web toko gratismu sudah diterima dan sudah diteruskan ke admin ⏳ '
+          + 'Tunggu dibuatkan ya, tidak perlu order ulang.');
+      }
+      return;
+    }
+    if (cooldownHit(`weborder-retry:${ctx.from.id}`, 60000)) return;
+    const sentRetry = await notifyOwnerWebOrder(ctx, existing);
+    return ctx.reply(sentRetry
+      ? '🎁 Order web toko gratismu sudah diteruskan ke admin ✅ Tunggu dibuatkan ya.'
+      : `🎁 Order web toko gratismu belum terkirim ke admin. Tolong kabari bang admin di WA ${ADMIN_WA} ya.`);
+  }
+  if (!isPrivate(ctx)) {
+    const me = ctx.botInfo?.username;
+    return ctx.reply('🎁 Isi data web toko gratisnya lewat chat pribadi bot ya, biar datamu tidak tampil di grup.',
+      me ? Markup.inlineKeyboard([[Markup.button.url('🎁 Order Web Toko Gratis', `https://t.me/${me}?start=weborder`)]]) : {});
+  }
+  pendingInput.set(String(ctx.from.id), { type: 'webOrder', data: { step: 0, answers: {} } });
+  return ctx.reply('🎁 ORDER WEB TOKO GRATIS\n'
+    + 'Khusus reseller BEAST STORE yang sudah disetujui. Isi datanya satu-satu ya.\n\n'
+    + `(1/${WEB_ORDER_STEPS.length}) ${WEB_ORDER_STEPS[0].prompt}`, webCancelMarkup());
+}
+
+async function handleWebOrderInput(ctx, text) {
+  const pending = pendingInput.get(String(ctx.from.id));
+  if (pending?.type !== 'webOrder') return false;
+  const { step, answers } = pending.data;
+  const current = WEB_ORDER_STEPS[step];
+  const value = String(text || '').trim();
+  if (!value || (value === '-' && current.key !== 'notes')) {
+    await ctx.reply(`Isi dulu ya: ${current.prompt}`, webCancelMarkup());
+    return true;
+  }
+  answers[current.key] = value;
+  const next = step + 1;
+  if (next < WEB_ORDER_STEPS.length) {
+    pendingInput.set(String(ctx.from.id), { type: 'webOrder', data: { step: next, answers } });
+    await ctx.reply(`(${next + 1}/${WEB_ORDER_STEPS.length}) ${WEB_ORDER_STEPS[next].prompt}`, webCancelMarkup());
+    return true;
+  }
+  pendingInput.set(String(ctx.from.id), { type: 'webOrderConfirm', data: { answers } });
+  await ctx.reply(`${webOrderSummary(answers)}\n\nDatanya sudah benar?`, Markup.inlineKeyboard([
+    [Markup.button.callback('✅ Kirim ke Admin', 'web:send')],
+    [Markup.button.callback('🔁 Ulangi', 'web:restart'), Markup.button.callback('❌ Batal', 'web:cancel')],
+  ]));
+  return true;
+}
+
+async function confirmWebOrder(ctx) {
+  if (!canOrderWeb(ctx)) {
+    return ctx.reply('🎁 Order Web Toko Gratis khusus reseller yang sudah disetujui. Daftar seller dulu ya.',
+      Markup.inlineKeyboard([[Markup.button.callback('📝 Daftar Seller', 'reg:start')]]));
+  }
+  const existing = webOrders.get(String(ctx.from.id));
+  if (existing?.status === 'pending') {
+    pendingInput.delete(String(ctx.from.id));
+    if (existing.notified) {
+      return safeEdit(ctx, '🎁 Order web toko gratismu sudah diterima dan sudah diteruskan ke admin ⏳ '
+        + 'Tunggu dibuatkan ya, tidak perlu order ulang.', sellerPanelMarkup(ctx));
+    }
+    if (cooldownHit(`weborder-retry:${ctx.from.id}`, 60000)) return;
+    const sentRetry = await notifyOwnerWebOrder(ctx, existing);
+    return safeEdit(ctx, sentRetry
+      ? '🎁 Order web toko gratismu sudah diteruskan ke admin ✅ Tunggu dibuatkan ya.'
+      : `🎁 Order web toko gratismu belum terkirim ke admin. Tolong kabari bang admin di WA ${ADMIN_WA} ya.`,
+    sellerPanelMarkup(ctx));
+  }
+  const pending = pendingInput.get(String(ctx.from.id));
+  if (pending?.type !== 'webOrderConfirm' || !pending.data?.answers) {
+    return ctx.reply('Data order webnya tidak ditemukan. Tekan tombol 🎁 Order Web Toko Gratis lagi ya.',
+      sellerPanelMarkup(ctx));
+  }
+  const rec = {
+    id: String(ctx.from.id), answers: pending.data.answers,
+    status: 'pending', at: nowWIB(), notified: false,
+  };
+  webOrders.set(rec.id, rec);
+  stats.webOrders++;
+  pendingInput.delete(String(ctx.from.id));
+  const sent = await notifyOwnerWebOrder(ctx, rec);
+  return safeEdit(ctx, sent
+    ? '🎁 Order web toko gratismu sudah diteruskan ke admin ✅ Tunggu dibuatkan ya. Logo dan QR pembayaran boleh menyusul ke bang admin.'
+    : `🎁 Order web toko gratismu belum terkirim ke admin. Tolong kabari bang admin di WA ${ADMIN_WA} ya.`,
+  sellerPanelMarkup(ctx));
 }
 
 // ---------- order center ----------
@@ -951,7 +1292,7 @@ async function savePricelist(ctx, token) {
     '✅ Pricelist disimpan ke katalog.',
     `Produk baru: ${added}, produk diperbarui: ${updated}.`,
     failures.length ? `Gagal:\n${failures.join('\n')}` : 'Semua berhasil.',
-    `Mini Store: ${MINI_STORE_URL}`,
+    `Web BEAST STORE: ${BEAST_WEB_URL}`,
   ].join('\n'), ownerPanelMarkup());
 }
 
@@ -1025,6 +1366,7 @@ async function showStats(ctx) {
     `Order selesai: ${stats.ordersDone}`,
     `FAQ terjawab: ${stats.faq}`,
     `Pendaftaran seller: ${stats.registrations}`,
+    `Order web gratis: ${stats.webOrders}`,
     `Seller aktif: ${approvedCount()}/${MAX_SELLERS}`,
     `Grup dikenal bot: ${knownGroups.size}`,
     `Pesan spam link dihapus: ${stats.spamDeleted}`,
@@ -1078,6 +1420,7 @@ bot.start(async (ctx) => {
   rememberOwner(ctx);
   const payload = ctx.startPayload || '';
   if (payload === 'register') return startRegister(ctx);
+  if (payload === 'weborder') return startWebOrder(ctx);
   if (payload === 'order') return startOrder(ctx);
   return showSellerPanel(ctx);
 });
@@ -1087,7 +1430,7 @@ bot.command('panel', async (ctx) => {
   return showSellerPanel(ctx);
 });
 bot.command(['pricelist', 'price'], (ctx) => showPricelistMenu(ctx));
-bot.command(['store', 'ministore'], (ctx) => ctx.reply('🛍️ Mini Store BEAST STORE, katalog sama dengan web:',
+bot.command(['store', 'ministore'], (ctx) => ctx.reply('🌐 Ini web BEAST STORE yang dibuka di dalam Telegram:',
   Markup.inlineKeyboard([[storeButton(ctx)]])));
 bot.command('order', async (ctx) => {
   const arg = ctx.message.text.split(/\s+/).slice(1).join(' ').trim();
@@ -1139,6 +1482,15 @@ bot.on('callback_query', async (ctx) => {
     if (data.startsWith('faq:')) { await ctx.answerCbQuery().catch(() => {}); return answerFaq(ctx, data.slice(4), true); }
     if (data === 'admin:call') { await ctx.answerCbQuery().catch(() => {}); return callAdmin(ctx, 'Minta bantuan admin (tombol Panggil Admin)'); }
     if (data === 'reg:start') { await ctx.answerCbQuery().catch(() => {}); return startRegister(ctx); }
+    if (data === 'web:start') { await ctx.answerCbQuery().catch(() => {}); return startWebOrder(ctx); }
+    if (data === 'web:send') { await ctx.answerCbQuery().catch(() => {}); return confirmWebOrder(ctx); }
+    if (data === 'web:restart') { await ctx.answerCbQuery().catch(() => {}); return startWebOrder(ctx); }
+    if (data === 'web:cancel') {
+      pendingInput.delete(String(ctx.from.id));
+      await ctx.answerCbQuery('Order web dibatalkan.').catch(() => {});
+      return safeEdit(ctx, '🎁 Order web toko gratis dibatalkan. Tekan tombolnya lagi kapan aja kalau mau lanjut.',
+        sellerPanelMarkup(ctx));
+    }
     if (data.startsWith('reg:approve:')) return decideSeller(ctx, data.slice(12), true);
     if (data.startsWith('reg:reject:')) return decideSeller(ctx, data.slice(11), false);
     if (data === 'ord:start') { await ctx.answerCbQuery().catch(() => {}); return startOrder(ctx); }
@@ -1236,6 +1588,17 @@ bot.on('text', async (ctx) => {
   if (text.startsWith('/')) return; // perintah tak dikenal: diam saja
   rememberOwner(ctx);
 
+  // Format daftar reseller terisi diteruskan ke admin (grup maupun private).
+  // Input khusus owner (setpricelist/welcome/broadcast) tetap didahulukan.
+  const pendingNow = isPrivate(ctx) ? pendingInput.get(String(ctx.from.id)) : null;
+  const ownerPending = isOwner(ctx) && pendingNow
+    && ['setpricelist', 'welcomeText', 'broadcast'].includes(pendingNow.type);
+  if (pendingNow?.type === 'webOrder') return handleWebOrderInput(ctx, text);
+  if (pendingNow?.type === 'webOrderConfirm') {
+    return ctx.reply('Tekan tombol ✅ Kirim ke Admin, 🔁 Ulangi, atau ❌ Batal di ringkasan order webnya ya.');
+  }
+  if (!ownerPending && await handleResellerFormat(ctx, text)) return;
+
   if (isPrivate(ctx)) {
     const pending = pendingInput.get(String(ctx.from.id));
     if (pending?.type === 'register') return handleRegisterInput(ctx, text);
@@ -1301,8 +1664,8 @@ const COMMANDS = [
   ['panel', 'Panel Seller / Panel Owner'],
   ['pricelist', 'Pricelist per kategori'],
   ['price', 'Pricelist per kategori'],
-  ['store', 'Buka Mini Store'],
-  ['ministore', 'Buka Mini Store'],
+  ['store', 'Buka web BEAST STORE'],
+  ['ministore', 'Buka web BEAST STORE'],
   ['order', 'Buat order / format order'],
   ['admin', 'Panggil admin'],
   ['panggiladmin', 'Panggil admin'],
@@ -1338,7 +1701,10 @@ if (require.main === module) {
 module.exports = {
   categoryFor, parsePricelist, parsePrice, detectAdminPhrase, faqAnswerFor,
   renderWelcome, buildWelcomeMessage, welcomeRegistrationBlock, mentionMember,
-  escapeHtml, truncateHtmlText, RESELLER_FORMAT,
+  escapeHtml, truncateHtmlText, RESELLER_FORMAT, RESELLER_FIELDS,
+  parseResellerFormat, handleResellerFormat, bot, BEAST_WEB_URL,
+  startWebOrder, handleWebOrderInput, confirmWebOrder, webOrderSummary,
+  WEB_ORDER_STEPS, webOrders,
   makeOrderCode, isOwnerUser, isApprovedSeller, approvedCount,
   sellers, orders, COMMANDS, CATEGORIES,
 };
