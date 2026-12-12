@@ -440,11 +440,54 @@ async function callAdmin(ctx, need) {
 }
 
 // ---------- welcome ----------
+const RESELLER_FORMAT = [
+  'FORMAT DAFTAR RESELLER BEAST STORE',
+  'Nama:',
+  'Nomor WA:',
+  'Username Telegram:',
+  'Nama toko:',
+  'Promosi lewat:',
+].join('\n');
+
+const escapeHtml = (value) => String(value ?? '')
+  .replaceAll('&', '&amp;')
+  .replaceAll('<', '&lt;')
+  .replaceAll('>', '&gt;')
+  .replaceAll('"', '&quot;');
+
+function memberDisplayName(member) {
+  const name = [member?.first_name, member?.last_name].filter(Boolean).join(' ').trim();
+  return name || (member?.username ? '@' + member.username : 'kak');
+}
+
+function mentionMember(member) {
+  const label = escapeHtml(memberDisplayName(member));
+  return member?.id ? `<a href="tg://user?id=${member.id}">${label}</a>` : label;
+}
+
+function welcomeRegistrationBlock(member) {
+  return `${mentionMember(member)}, silakan salin dan isi format ini ya:\n<pre>${escapeHtml(RESELLER_FORMAT)}</pre>`;
+}
+
 function renderWelcome(template, member, groupTitle) {
   return String(template || '')
     .replaceAll('{first_name}', member?.first_name || 'kak')
     .replaceAll('{username}', member?.username || '-')
     .replaceAll('{group_name}', groupTitle || 'BEAST STORE — GRUP SELLER');
+}
+
+function buildWelcomeMessage(template, member, groupTitle) {
+  const welcome = escapeHtml(renderWelcome(template, member, groupTitle));
+  const registration = welcomeRegistrationBlock(member);
+  return { welcome, registration, full: `${welcome}\n\n${registration}` };
+}
+
+function truncateHtmlText(text, maxLength) {
+  if (text.length <= maxLength) return text;
+  let cut = text.slice(0, maxLength);
+  const lastNewline = cut.lastIndexOf('\n');
+  if (lastNewline > maxLength * 0.6) cut = cut.slice(0, lastNewline);
+  return cut.replace(/&[#a-zA-Z0-9]*$/, '').trimEnd();
 }
 
 const welcomeMarkup = () => Markup.inlineKeyboard([
@@ -453,7 +496,7 @@ const welcomeMarkup = () => Markup.inlineKeyboard([
 ]);
 
 async function sendWelcome(chatId, member, groupTitle) {
-  const text = renderWelcome(welcomeSettings.text, member, groupTitle);
+  const { welcome, registration, full } = buildWelcomeMessage(welcomeSettings.text, member, groupTitle);
   let photoId = welcomeSettings.imageFileId;
   if (!photoId && member?.id) {
     try {
@@ -463,11 +506,29 @@ async function sendWelcome(chatId, member, groupTitle) {
     } catch (_) {}
   }
   if (photoId) {
+    let photoSent = false;
     try {
-      return await bot.telegram.sendPhoto(chatId, photoId, { caption: text, ...welcomeMarkup() });
-    } catch (_) {}
+      if (full.length <= 1024) {
+        return await bot.telegram.sendPhoto(chatId, photoId, {
+          caption: full, parse_mode: 'HTML', ...welcomeMarkup(),
+        });
+      }
+      await bot.telegram.sendPhoto(chatId, photoId, {
+        caption: truncateHtmlText(welcome, 1024), parse_mode: 'HTML', ...welcomeMarkup(),
+      });
+      photoSent = true;
+      return await bot.telegram.sendMessage(chatId, registration, { parse_mode: 'HTML' });
+    } catch (e) {
+      if (photoSent) throw e;
+    }
   }
-  return bot.telegram.sendMessage(chatId, text, welcomeMarkup());
+  if (full.length <= 4096) {
+    return bot.telegram.sendMessage(chatId, full, { parse_mode: 'HTML', ...welcomeMarkup() });
+  }
+  await bot.telegram.sendMessage(chatId, truncateHtmlText(welcome, 4096), {
+    parse_mode: 'HTML', ...welcomeMarkup(),
+  });
+  return bot.telegram.sendMessage(chatId, registration, { parse_mode: 'HTML' });
 }
 
 bot.on('new_chat_members', async (ctx) => {
@@ -1276,6 +1337,8 @@ if (require.main === module) {
 
 module.exports = {
   categoryFor, parsePricelist, parsePrice, detectAdminPhrase, faqAnswerFor,
-  renderWelcome, makeOrderCode, isOwnerUser, isApprovedSeller, approvedCount,
+  renderWelcome, buildWelcomeMessage, welcomeRegistrationBlock, mentionMember,
+  escapeHtml, truncateHtmlText, RESELLER_FORMAT,
+  makeOrderCode, isOwnerUser, isApprovedSeller, approvedCount,
   sellers, orders, COMMANDS, CATEGORIES,
 };
