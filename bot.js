@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
+const crypto = require('crypto');
 const { Telegraf, Markup } = require('telegraf');
 const sharp = require('sharp');
 const uniqueTag = require('./unique-tag');
@@ -18,6 +19,7 @@ const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 if (!TOKEN) { console.error('Isi TELEGRAM_BOT_TOKEN dulu.'); process.exit(1); }
 
 const STORE_URL = 'https://miyoo-store.vercel.app';
+const MINI_STORE_URL = 'https://beast-store-ruddy.vercel.app/mini-store.html';
 const OWNER_WA = '6281533278757';
 const OWNER_WA_LINK = `https://wa.me/${OWNER_WA}`;
 const ADMIN_ID = process.env.ADMIN_TELEGRAM_ID || '';
@@ -47,6 +49,170 @@ const PRODUCTS = [
 const fmtRp = (n) => 'Rp' + n.toLocaleString('id-ID');
 const productLine = (p, i) => `${i + 1}. ${p.emoji} ${p.name} — ${fmtRp(p.price)}\n   ${p.desc}\n   Kategori: ${p.category}`;
 
+// ===== PRICELIST BEAST STORE — parser + state owner =====
+// Parser murni (tanpa DB) supaya bisa dites terpisah. Menerima format rapi
+// (★ Produk / ◆ Varian — Rp1.500) dan format simpel (Produk | Varian | 1500).
+const PRICELIST_WAIT_MS = 15 * 60 * 1000;
+const PRICELIST_PENDING_MS = 15 * 60 * 1000;
+const pricelistWaiting = new Map(); // userId -> { expiresAt }
+const pricelistPending = new Map(); // token -> { ownerId, products, duplicates, expiresAt }
+const pricelistKey = (name) => String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+function parsePricelistPrice(raw) {
+  let s = String(raw || '').trim().toLowerCase().replace(/^rp\.?\s*/, '').replace(/\s+/g, '');
+  if (!s) return null;
+  let multiplier = 1;
+  const suffix = s.match(/(rb|k)$/);
+  if (suffix) {
+    multiplier = 1000;
+    s = s.slice(0, -suffix[1].length);
+    if (!/^\d+(?:[.,]\d+)?$/.test(s)) return null;
+    const value = Number(s.replace(',', '.')) * multiplier;
+    return Number.isInteger(value) && value > 0 && value <= 100000000 ? value : null;
+  }
+  let value = null;
+  if (/^\d+$/.test(s)) value = Number(s);
+  else if (/^\d{1,3}(?:[.,]\d{3})+$/.test(s)) value = Number(s.replace(/[.,]/g, ''));
+  else if (/^\d+[.,]0+$/.test(s)) value = Number(s.split(/[.,]/)[0]);
+  if (value === null || !Number.isInteger(value) || value <= 0 || value > 100000000) return null;
+  return value;
+}
+
+function parsePricelist(text) {
+  const errors = [];
+  const products = [];
+  const productMap = new Map();
+  let current = null;
+  let duplicates = 0;
+  let variantCount = 0;
+  let inOrderSection = false;
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  if (lines.length > 1200) errors.push('Pricelist terlalu panjang (maksimal 1200 baris).');
+
+  const validName = (name, label, lineNo, max) => {
+    if (!name) { errors.push(`Baris ${lineNo}: nama ${label} kosong.`); return false; }
+    if (name.length > max) { errors.push(`Baris ${lineNo}: nama ${label} terlalu panjang (maksimal ${max} karakter).`); return false; }
+    if (/[\u0000-\u001f\u007f]/.test(name)) { errors.push(`Baris ${lineNo}: nama ${label} mengandung karakter tidak valid.`); return false; }
+    return true;
+  };
+  const getProduct = (rawName, lineNo) => {
+    const name = String(rawName || '').trim();
+    if (!validName(name, 'produk', lineNo, 80)) return null;
+    if (pricelistKey(name) === '__stats__') { errors.push(`Baris ${lineNo}: nama produk __stats__ tidak boleh dipakai.`); return null; }
+    const key = pricelistKey(name);
+    if (productMap.has(key)) return productMap.get(key);
+    if (products.length >= 60) { errors.push('Terlalu banyak produk (maksimal 60 produk sekali simpan).'); return null; }
+    const product = { name, variants: [], variantMap: new Map() };
+    products.push(product);
+    productMap.set(key, product);
+    return product;
+  };
+  const addVariant = (product, rawName, rawPrice, lineNo) => {
+    if (!product) return;
+    const name = String(rawName || '').trim();
+    if (!validName(name, 'varian', lineNo, 120)) return;
+    const price = parsePricelistPrice(rawPrice);
+    if (price === null) { errors.push(`Baris ${lineNo}: harga varian "${name}" tidak terbaca.`); return; }
+    const key = pricelistKey(name);
+    if (product.variantMap.has(key)) {
+      const existing = product.variantMap.get(key);
+      existing.name = name;
+      existing.price = price;
+      duplicates += 1;
+      return;
+    }
+    if (product.variants.length >= 40) { errors.push(`Produk "${product.name}" terlalu banyak varian (maksimal 40).`); return; }
+    if (variantCount >= 300) { errors.push('Terlalu banyak varian (maksimal 300 varian sekali simpan).'); return; }
+    const variant = { name, price };
+    product.variants.push(variant);
+    product.variantMap.set(key, variant);
+    variantCount += 1;
+  };
+  const isCategoryLine = (line) => /^(?:🎬|🎨|🎵|📚|🤖|🛠️|🛠|◆)\s*(?:APK\s+.+|LAINNYA|JASA)$/i.test(line);
+  const isDecorativeLine = (line) => {
+    const upper = line.toUpperCase();
+    return /^[⚡★◆═━\-_▓▒░\s]+$/.test(line)
+      || upper.includes('PRICELIST BEAST STORE')
+      || upper.includes('TRUSTED SELLER')
+      || upper.includes('NO RIBET')
+      || upper === '★ APK PREMIUM • BERGARANSI ★'
+      || upper === 'APK PREMIUM • BERGARANSI'
+      || upper === '⚔ GAS ORDER ⚔'
+      || upper === 'GAS ORDER';
+  };
+
+  lines.forEach((rawLine, index) => {
+    const lineNo = index + 1;
+    const line = rawLine.trim();
+    if (!line) return;
+    if (inOrderSection) return;
+    if (/CARA ORDER/i.test(line)) { inOrderSection = true; return; }
+    if (isCategoryLine(line) || isDecorativeLine(line)) return;
+
+    if (line.includes('|')) {
+      const parts = line.split('|').map((part) => part.trim());
+      if (parts.length !== 3) { errors.push(`Baris ${lineNo}: format pipa harus "Nama Produk | Nama Varian | Harga".`); return; }
+      const product = getProduct(parts[0], lineNo);
+      current = product;
+      addVariant(product, parts[1], parts[2], lineNo);
+      return;
+    }
+    if (line.startsWith('★')) {
+      const name = line.replace(/^★\s*/, '').replace(/\s*★$/, '').trim();
+      current = getProduct(name, lineNo);
+      return;
+    }
+    if (line.startsWith('◆')) {
+      if (!current) { errors.push(`Baris ${lineNo}: baris varian muncul sebelum nama produk.`); return; }
+      const match = line.match(/^◆\s*(.+)\s*[—-]\s*(Rp\.?\s*[\d.,]+(?:\s*(?:rb|k))?|\d+(?:[.,]\d+)?\s*(?:rb|k)?)$/i);
+      if (!match) { errors.push(`Baris ${lineNo}: format varian/harga tidak terbaca.`); return; }
+      addVariant(current, match[1], match[2], lineNo);
+      return;
+    }
+    errors.push(`Baris ${lineNo}: baris tidak dikenali: "${line.slice(0, 80)}"`);
+  });
+
+  for (const product of products) {
+    if (!product.variants.length) errors.push(`Produk "${product.name}" belum punya varian.`);
+  }
+  if (!products.length) errors.push('Belum ada produk yang terbaca.');
+  if (!variantCount) errors.push('Belum ada varian yang terbaca.');
+
+  return {
+    products: products.map((p) => ({ name: p.name, variants: p.variants.map((v) => ({ name: v.name, price: v.price })) })),
+    errors,
+    duplicates,
+    variantCount,
+  };
+}
+
+function splitTelegramLines(lines, maxLength = 3500) {
+  const chunks = [];
+  let current = '';
+  for (const line of lines) {
+    const piece = current ? `\n${line}` : line;
+    if (current && current.length + piece.length > maxLength) {
+      chunks.push(current);
+      current = line;
+    } else {
+      current += piece;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.length ? chunks : [''];
+}
+
+function pricelistCatalogLines(products, heading) {
+  const lines = [...heading, ''];
+  for (const product of products) {
+    lines.push(`★ ${product.name}`);
+    const variants = [...product.variants].sort((a, b) => a.price - b.price || String(a.name).localeCompare(String(b.name)));
+    for (const variant of variants) lines.push(`◆ ${variant.name} — ${fmtRp(variant.price)}`);
+    lines.push('');
+  }
+  return lines;
+}
+
 const WELCOME_TEXT = `🔥 MAX BOT 🔥
 
 Yo, selamat datang di MAX BOT.
@@ -60,6 +226,7 @@ Bot buat main-main, seru-seruan, dan santai.
 🎬 Anime — /anime judul
 🏷️ Unique Tag — /klaim NAMA, /gacha, /daily
 💘 Jodoh — /jodoh nama1 nama2
+🛍️ Mini Web Store BEAST STORE — /store
 
 Ketik /start dan pilih menunya.
 Main dulu, boss, santai saja.
@@ -77,6 +244,10 @@ Bot buat main-main, seru-seruan, dan santai.
 🎵 /mp3 — ubah voice/video jadi MP3
 💘 /jodoh nama1 nama2 — cek jodoh
 🏷️ Unique Tag — /klaim NAMA, /gacha, /daily, /collection
+🛍️ /store — Mini Web Store BEAST STORE
+📋 /pricelist — lihat pricelist BEAST STORE
+👑 /panel — Panel Owner (khusus owner)
+✏️ /setpricelist — ubah katalog (khusus owner)
 ⚡ Grup Seller BEAST STORE — /seller`;
 
 const SELLER_ADMIN_WA = '081533278757';
@@ -194,8 +365,20 @@ const mainKeyboard = Markup.keyboard([
   ['🛠️ Tools'],
   ['🏷️ Unique Tag'],
 ]).resize();
+const ownerKeyboard = Markup.keyboard([
+  ['👑 Panel Owner'],
+  ['💬 CS'],
+  ['🎵 Lagu', '🎬 Anime'],
+  ['🛠️ Tools'],
+  ['🏷️ Unique Tag'],
+]).resize();
 
-const replyMenu = (ctx, text) => ctx.reply(text, mainKeyboard);
+// replyMenu hanya dipanggil setelah bot jalan; isBotOwner didefinisikan di
+// bagian Supabase di bawah. Tombol Panel Owner hanya untuk owner di private.
+const replyMenu = (ctx, text) => {
+  const showOwner = ctx?.chat?.type === 'private' && ctx?.from && isBotOwner(ctx);
+  return ctx.reply(text, showOwner ? ownerKeyboard : mainKeyboard);
+};
 const sendWelcome = async (ctx) => {
   // Foto welcome dihapus total — kirim foto itu yang bikin 28 error "socket hang up"
   // di log dan 2 kali timeout 90 detik. /start sekarang hanya kirim teks, cepat dan tidak error.
@@ -213,6 +396,19 @@ bot.start((ctx) => { if (isAdmin(ctx)) saveOwnerId(ctx.from.id); return sendWelc
 bot.command('menu', (ctx) => replyMenu(ctx, MENU_TEXT));
 bot.command('bantuan', (ctx) => replyMenu(ctx, MENU_TEXT));
 bot.command('help', (ctx) => replyMenu(ctx, MENU_TEXT));
+// Mini Web Store BEAST STORE — web_app hanya untuk private chat, grup memakai URL biasa.
+const sendMiniStore = (ctx) => {
+  const isPrivate = ctx.chat?.type === 'private';
+  const button = isPrivate
+    ? Markup.button.webApp('🛍️ Buka Mini Store', MINI_STORE_URL)
+    : Markup.button.url('🛍️ Buka Mini Store', MINI_STORE_URL);
+  return ctx.reply(
+    '⚡ BEAST STORE — MINI WEB STORE ⚡\n\nLihat katalog, pilih varian, lalu order ke admin bang lewat WhatsApp.\nJam operasional: 08.00–23.00 WIB',
+    Markup.inlineKeyboard([[button]])
+  );
+};
+bot.command('store', sendMiniStore);
+bot.command('ministore', sendMiniStore);
 // Grup Seller BEAST STORE — jawaban tetap, bekerja di grup dan private.
 for (const [command, text] of Object.entries(SELLER_TEXTS)) {
   bot.command(command, (ctx) => replySeller(ctx, text));
@@ -751,6 +947,9 @@ bot.on('text', async (ctx, next) => {
     return;
   }
   if (isAdmin(ctx)) saveOwnerId(ctx.from.id);
+  // SETPRICELIST owner: teks berikutnya di private adalah pricelist.
+  // Perintah (awalan /) tetap diteruskan, termasuk /batalpricelist.
+  if (await handlePricelistWaitingText(ctx)) return;
   // UNIQUE TAG: kalau user baru saja menekan tombol Klaim/Cek Tag,
   // pesan teks berikutnya adalah nama hashtagnya.
   if (typeof tagPendingText === 'function' && await tagPendingText(ctx)) return;
@@ -790,6 +989,368 @@ const tagPendingText = uniqueTag.setupUniqueTag(bot, supa, isBotOwner);
 const argTeks = (ctx) => ctx.message.text.replace(/^\/\w+(@\w+)?\s*/i, '').trim();
 const isGrup = (ctx) => ctx.chat && (ctx.chat.type === 'group' || ctx.chat.type === 'supergroup');
 const butuhSupa = (ctx) => { if (!supa) { ctx.reply('Fitur grup belum aktif: Supabase belum dikonfigurasi di server bot.'); return true; } return false; };
+
+// ===== PANEL OWNER + PRICELIST BEAST STORE =====
+const BEAST_CATALOG_URL = 'https://beast-store-ruddy.vercel.app';
+const cleanupPricelistState = () => {
+  const now = Date.now();
+  for (const [userId, state] of pricelistWaiting) if (state.expiresAt <= now) pricelistWaiting.delete(userId);
+  for (const [token, pending] of pricelistPending) if (pending.expiresAt <= now) pricelistPending.delete(token);
+};
+const sendTelegramChunks = async (chatId, chunks, lastExtra) => {
+  for (let i = 0; i < chunks.length; i += 1) {
+    const extra = i === chunks.length - 1 && lastExtra ? lastExtra : { link_preview_options: { is_disabled: true } };
+    await bot.telegram.sendMessage(chatId, chunks[i], extra);
+  }
+};
+const replyTelegramChunks = async (ctx, chunks, lastExtra) => {
+  for (let i = 0; i < chunks.length; i += 1) {
+    const extra = i === chunks.length - 1 && lastExtra ? lastExtra : { link_preview_options: { is_disabled: true } };
+    await ctx.reply(chunks[i], extra);
+  }
+};
+
+async function fetchBeastCatalog(activeOnly) {
+  let productQuery = supa.from('beast_products').select('id,name,price,sort_order,active,created_at')
+    .order('sort_order', { ascending: true }).order('created_at', { ascending: true });
+  let variantQuery = supa.from('beast_product_variants').select('id,product_id,name,price,sort_order,active,created_at')
+    .order('sort_order', { ascending: true }).order('created_at', { ascending: true });
+  if (activeOnly) {
+    productQuery = productQuery.eq('active', true);
+    variantQuery = variantQuery.eq('active', true);
+  }
+  const [{ data: productRows, error: productError }, { data: variantRows, error: variantError }] = await Promise.all([productQuery, variantQuery]);
+  if (productError) throw new Error(productError.message || 'Gagal membaca produk.');
+  if (variantError) throw new Error(variantError.message || 'Gagal membaca varian.');
+  const variantsByProduct = new Map();
+  for (const variant of variantRows || []) {
+    if (!variantsByProduct.has(variant.product_id)) variantsByProduct.set(variant.product_id, []);
+    variantsByProduct.get(variant.product_id).push(variant);
+  }
+  const products = (productRows || [])
+    .filter((p) => pricelistKey(p.name) !== '__stats__')
+    .map((p) => ({ ...p, variants: variantsByProduct.get(p.id) || [] }));
+  return { products, variantRows: variantRows || [] };
+}
+
+async function sendPublicPricelist(ctx) {
+  if (!supa) {
+    return ctx.reply(`📋 Pricelist BEAST STORE belum bisa dibuka dari bot sekarang.\nLihat katalognya di Mini Store ya: ketik /store\n${MINI_STORE_URL}`, { link_preview_options: { is_disabled: true } });
+  }
+  try {
+    const { products } = await fetchBeastCatalog(true);
+    const visible = products.filter((p) => p.variants.length);
+    if (!visible.length) return ctx.reply('📋 Pricelist BEAST STORE lagi kosong.\nCoba lihat Mini Store: /store');
+    const lines = pricelistCatalogLines(visible, [
+      '⚡━━━ PRICELIST BEAST STORE ━━━⚡',
+      '★ APK PREMIUM • BERGARANSI ★',
+      '◆ TRUSTED SELLER ◆',
+      '▓▒░ NO RIBET ░▒▓',
+    ]);
+    lines.push('⚡━━━ CARA ORDER ━━━⚡');
+    lines.push(`Chat admin WA: ${SELLER_ADMIN_WA}`);
+    lines.push('Jam operasional: 08.00–23.00 WIB');
+    lines.push('Pembayaran: DANA');
+    lines.push('Garansi mengikuti ketentuan masing-masing produk.');
+    lines.push('');
+    lines.push('⚔ GAS ORDER ⚔');
+    await replyTelegramChunks(ctx, splitTelegramLines(lines));
+  } catch (e) {
+    console.error('pricelist publik gagal:', e.message);
+    return ctx.reply(`📋 Pricelist BEAST STORE belum bisa dibuka dari bot sekarang.\nLihat katalognya di Mini Store ya: ketik /store\n${MINI_STORE_URL}`, { link_preview_options: { is_disabled: true } });
+  }
+}
+
+const SETPRICELIST_HELP = `✏️ SET PRICELIST BEAST STORE
+
+Kirim pricelist barunya di chat ini ya. Boleh pakai format rapi:
+
+★ Canva pro
+◆ sharing 1b — Rp600
+◆ sharing 2b — Rp1.000
+
+★ Disney+
+◆ 10u -1d — Rp1.500
+
+Atau format simpel per baris:
+Canva pro | sharing 1b | 600
+Disney+ | 10u -1d | 1.500
+Capcut pro | sharing 7d | 4rb
+
+Nanti aku tampilkan preview dulu. Belum tersimpan sebelum kamu tekan ✅ Simpan ke Katalog.
+Produk/varian yang namanya sama akan diperbarui harganya, yang baru ditambahkan. Yang lama dan tidak ada di daftar tidak dihapus.
+
+Batal: /batalpricelist`;
+
+async function startSetPricelist(ctx) {
+  cleanupPricelistState();
+  for (const [token, pending] of pricelistPending) if (pending.ownerId === ctx.from.id) pricelistPending.delete(token);
+  pricelistWaiting.set(ctx.from.id, { expiresAt: Date.now() + PRICELIST_WAIT_MS });
+  return ctx.reply(SETPRICELIST_HELP);
+}
+
+async function handlePricelistInput(ctx, text, keepWaitingOnError) {
+  if (!supa) {
+    pricelistWaiting.delete(ctx.from.id);
+    return ctx.reply('✏️ Set pricelist belum bisa dipakai: Supabase belum dikonfigurasi di server bot. Katalog belum diubah.');
+  }
+  const parsed = parsePricelist(text);
+  if (parsed.errors.length) {
+    if (!keepWaitingOnError) pricelistWaiting.delete(ctx.from.id);
+    const shown = parsed.errors.slice(0, 20).map((error) => `• ${error}`).join('\n');
+    const more = parsed.errors.length > 20 ? `\n• …dan ${parsed.errors.length - 20} error lain.` : '';
+    const next = keepWaitingOnError
+      ? '\n\nPerbaiki lalu kirim ulang pricelistnya di chat ini, atau batal dengan /batalpricelist.'
+      : '\n\nPerbaiki lalu kirim lagi dengan /setpricelist.';
+    return ctx.reply(`⚠️ Pricelist belum disimpan, ada yang perlu diperbaiki:\n${shown}${more}${next}`);
+  }
+  pricelistWaiting.delete(ctx.from.id);
+  cleanupPricelistState();
+  for (const [token, pending] of pricelistPending) if (pending.ownerId === ctx.from.id) pricelistPending.delete(token);
+  const token = crypto.randomBytes(8).toString('hex');
+  pricelistPending.set(token, {
+    ownerId: ctx.from.id,
+    products: parsed.products,
+    duplicates: parsed.duplicates,
+    expiresAt: Date.now() + PRICELIST_PENDING_MS,
+  });
+  const heading = [
+    '👀 PREVIEW PRICELIST — BELUM TERSIMPAN',
+    `Produk: ${parsed.products.length} • Varian: ${parsed.variantCount}`,
+  ];
+  if (parsed.duplicates) heading.push(`Duplikat produk+varian: ${parsed.duplicates} (yang dipakai kemunculan terakhir).`);
+  heading.push('Nama yang sama akan diperbarui harganya, nama baru ditambahkan. Produk/varian lama yang tidak ada di daftar tidak dihapus/dinonaktifkan.');
+  const lines = pricelistCatalogLines(parsed.products, heading);
+  lines.push('Tekan ✅ Simpan ke Katalog kalau sudah benar, atau ❌ Batal.');
+  const keyboard = Markup.inlineKeyboard([[
+    Markup.button.callback('✅ Simpan ke Katalog', `pricelist:save:${token}`),
+    Markup.button.callback('❌ Batal', `pricelist:cancel:${token}`),
+  ]]);
+  await replyTelegramChunks(ctx, splitTelegramLines(lines), keyboard);
+}
+
+async function handlePricelistWaitingText(ctx) {
+  const state = pricelistWaiting.get(ctx.from.id);
+  if (!state) return false;
+  if (ctx.chat?.type !== 'private') return false;
+  if (ctx.message.text.startsWith('/')) return false;
+  if (!isBotOwner(ctx)) { pricelistWaiting.delete(ctx.from.id); return false; }
+  if (state.expiresAt <= Date.now()) {
+    pricelistWaiting.delete(ctx.from.id);
+    await ctx.reply('✏️ Mode set pricelist sudah kedaluwarsa. Ketik /setpricelist atau buka /panel untuk mulai lagi ya.');
+    return true;
+  }
+  await handlePricelistInput(ctx, ctx.message.text, true);
+  return true;
+}
+
+async function savePricelistToCatalog(products) {
+  const result = {
+    productsAdded: 0, productsUpdated: 0, variantsAdded: 0, variantsUpdated: 0, failures: [],
+  };
+  const { products: existingProducts } = await fetchBeastCatalog(false);
+  const existingByKey = new Map();
+  for (const product of existingProducts) {
+    const key = pricelistKey(product.name);
+    const previous = existingByKey.get(key);
+    if (!previous || (product.active && !previous.active)) existingByKey.set(key, product);
+  }
+  let nextSortOrder = Math.max(0, ...existingProducts.map((p) => (Number(p.sort_order) < 9000 ? Number(p.sort_order) || 0 : 0))) + 1;
+  const now = () => new Date().toISOString();
+
+  for (const inputProduct of products) {
+    const existing = existingByKey.get(pricelistKey(inputProduct.name));
+    let productId = existing?.id;
+    let isNewProduct = false;
+    if (existing) {
+      const { error } = await supa.from('beast_products').update({ active: true, updated_at: now() }).eq('id', existing.id);
+      if (error) {
+        result.failures.push(`Produk "${inputProduct.name}" gagal diaktifkan: ${error.message}`);
+        continue;
+      }
+      result.productsUpdated += 1;
+    } else {
+      const minPrice = Math.min(...inputProduct.variants.map((v) => v.price));
+      const { data, error } = await supa.from('beast_products').insert({
+        name: inputProduct.name, price: minPrice, description: '', image_url: null,
+        sort_order: nextSortOrder, active: true, updated_at: now(),
+      }).select('id').single();
+      nextSortOrder += 1;
+      if (error || !data) {
+        result.failures.push(`Produk "${inputProduct.name}" gagal ditambahkan: ${error?.message || 'tidak ada data kembali'}`);
+        continue;
+      }
+      productId = data.id;
+      isNewProduct = true;
+      result.productsAdded += 1;
+    }
+
+    const existingVariants = existing?.variants || [];
+    const existingVariantByKey = new Map();
+    for (const variant of existingVariants) {
+      const key = pricelistKey(variant.name);
+      const previous = existingVariantByKey.get(key);
+      if (!previous || (variant.active && !previous.active)) existingVariantByKey.set(key, variant);
+    }
+    let nextVariantSort = Math.max(0, ...existingVariants.map((v) => Number(v.sort_order) || 0)) + 1;
+    const successfulInputKeys = new Set();
+    const orderedVariants = [...inputProduct.variants].sort((a, b) => a.price - b.price || a.name.localeCompare(b.name));
+    for (const inputVariant of orderedVariants) {
+      const existingVariant = existingVariantByKey.get(pricelistKey(inputVariant.name));
+      if (existingVariant) {
+        const { error } = await supa.from('beast_product_variants')
+          .update({ price: inputVariant.price, active: true, updated_at: now() })
+          .eq('id', existingVariant.id).eq('product_id', productId);
+        if (error) {
+          result.failures.push(`Varian "${inputProduct.name} — ${inputVariant.name}" gagal diperbarui: ${error.message}`);
+          continue;
+        }
+        result.variantsUpdated += 1;
+      } else {
+        const { error } = await supa.from('beast_product_variants').insert({
+          product_id: productId, name: inputVariant.name, price: inputVariant.price,
+          sort_order: nextVariantSort, active: true, updated_at: now(),
+        });
+        nextVariantSort += 1;
+        if (error) {
+          result.failures.push(`Varian "${inputProduct.name} — ${inputVariant.name}" gagal ditambahkan: ${error.message}`);
+          continue;
+        }
+        result.variantsAdded += 1;
+      }
+      successfulInputKeys.add(pricelistKey(inputVariant.name));
+    }
+
+    const mergedActivePrices = new Map();
+    for (const variant of existingVariants) {
+      if (variant.active && Number.isFinite(Number(variant.price))) mergedActivePrices.set(pricelistKey(variant.name), Number(variant.price));
+    }
+    for (const inputVariant of inputProduct.variants) {
+      if (successfulInputKeys.has(pricelistKey(inputVariant.name))) mergedActivePrices.set(pricelistKey(inputVariant.name), inputVariant.price);
+    }
+    if (mergedActivePrices.size) {
+      const { error } = await supa.from('beast_products')
+        .update({ price: Math.min(...mergedActivePrices.values()), active: true, updated_at: now() })
+        .eq('id', productId);
+      if (error) result.failures.push(`Harga mulai produk "${inputProduct.name}" gagal diperbarui: ${error.message}`);
+    } else if (isNewProduct) {
+      const { error } = await supa.from('beast_products').update({ active: false, updated_at: now() }).eq('id', productId);
+      result.failures.push(`Produk baru "${inputProduct.name}" belum aktif karena semua variannya gagal disimpan${error ? ` dan gagal dinonaktifkan: ${error.message}` : ''}.`);
+    }
+  }
+  return result;
+}
+
+const ownerOnlyReply = (ctx) => ctx.reply('👑 Fitur ini khusus owner BEAST STORE ya.\nUntuk lihat harga ketik /pricelist, untuk belanja ketik /store.');
+
+bot.command('pricelist', sendPublicPricelist);
+bot.command('setpricelist', async (ctx) => {
+  if (!isBotOwner(ctx)) return ownerOnlyReply(ctx);
+  if (ctx.chat?.type !== 'private') return ctx.reply('👑 Set pricelist hanya bisa dari chat pribadi dengan bot ya. Buka chat pribadi MAX BOT lalu ketik /panel atau /setpricelist.');
+  const arg = ctx.message.text.replace(/^\/setpricelist(@\w+)?[ \t]*/i, '').trim();
+  if (!arg) return startSetPricelist(ctx);
+  return handlePricelistInput(ctx, arg, false);
+});
+bot.command('batalpricelist', async (ctx) => {
+  if (!isBotOwner(ctx)) return ownerOnlyReply(ctx);
+  if (ctx.chat?.type !== 'private') return ctx.reply('👑 Batal set pricelist hanya bisa dari chat pribadi dengan bot ya.');
+  const hadWaiting = pricelistWaiting.delete(ctx.from.id);
+  let hadPending = false;
+  for (const [token, pending] of pricelistPending) {
+    if (pending.ownerId === ctx.from.id) { pricelistPending.delete(token); hadPending = true; }
+  }
+  return ctx.reply(hadWaiting || hadPending ? '❌ Set pricelist dibatalkan. Katalog tidak diubah.' : 'Tidak ada set pricelist yang sedang berjalan.');
+});
+
+bot.action(/^pricelist:(save|cancel):([a-f0-9]+)$/, async (ctx) => {
+  const action = ctx.match[1];
+  const token = ctx.match[2];
+  cleanupPricelistState();
+  const pending = pricelistPending.get(token);
+  if (!isBotOwner(ctx) || !pending || pending.ownerId !== ctx.from.id) {
+    return ctx.answerCbQuery('Tombol ini khusus owner atau preview-nya sudah kedaluwarsa.', true);
+  }
+  pricelistPending.delete(token);
+  await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => {});
+  if (action === 'cancel') {
+    await ctx.answerCbQuery('Dibatalkan.');
+    return ctx.reply('❌ Set pricelist dibatalkan. Katalog tidak diubah.');
+  }
+  await ctx.answerCbQuery('Menyimpan ke katalog…');
+  try {
+    const result = await savePricelistToCatalog(pending.products);
+    const lines = [
+      result.failures.length ? '⚠️ Pricelist tersimpan sebagian.' : '✅ Pricelist berhasil disimpan ke katalog BEAST STORE.',
+      `Produk ditambahkan: ${result.productsAdded}`,
+      `Produk diperbarui: ${result.productsUpdated}`,
+      `Varian ditambahkan: ${result.variantsAdded}`,
+      `Varian diperbarui: ${result.variantsUpdated}`,
+    ];
+    if (pending.duplicates) lines.push(`Duplikat yang dipakai kemunculan terakhir: ${pending.duplicates}`);
+    if (result.failures.length) {
+      lines.push('', 'Yang gagal:');
+      lines.push(...result.failures.slice(0, 20).map((failure) => `• ${failure}`));
+      if (result.failures.length > 20) lines.push(`• …dan ${result.failures.length - 20} kegagalan lain.`);
+    }
+    lines.push('', `Mini Store: ${MINI_STORE_URL}`, `Web katalog: ${BEAST_CATALOG_URL}`, 'Cek hasilnya dengan /pricelist atau /store.');
+    await replyTelegramChunks(ctx, splitTelegramLines(lines));
+  } catch (e) {
+    console.error('simpan pricelist gagal:', e.message);
+    return ctx.reply(`⚠️ Pricelist gagal disimpan: ${e.message}\nKatalog mungkin belum berubah. Coba lagi dengan /setpricelist.`);
+  }
+});
+
+const panelKeyboard = () => Markup.inlineKeyboard([
+  [Markup.button.callback('📋 Lihat Pricelist', 'panel:pricelist'), Markup.button.callback('✏️ Set Pricelist', 'panel:setpricelist')],
+  [Markup.button.webApp('🛍️ Buka Mini Store', MINI_STORE_URL)],
+  [Markup.button.callback('⚡ Menu Seller', 'panel:seller'), Markup.button.callback('📜 Aturan', 'panel:aturan')],
+  [Markup.button.callback('🛒 Format Order', 'panel:order'), Markup.button.callback('🛡️ Garansi', 'panel:garansi')],
+  [Markup.button.callback('📣 Caption Promo', 'panel:promo'), Markup.button.callback('👑 Admin', 'panel:admin')],
+]);
+const PANEL_TEXT = `👑 PANEL OWNER BEAST STORE
+
+Semua pengaturan ada di sini, khusus owner.
+Pricelist dan Mini Store tetap bisa dilihat semua orang lewat /pricelist dan /store.
+
+Pilih tombolnya ya 👇`;
+const sendPanelToChat = (chatId) => bot.telegram.sendMessage(chatId, PANEL_TEXT, panelKeyboard());
+
+async function handlePanel(ctx) {
+  if (!isBotOwner(ctx)) return ownerOnlyReply(ctx);
+  if (ctx.chat?.type === 'private') return sendPanelToChat(ctx.chat.id);
+  try {
+    await sendPanelToChat(ctx.from.id);
+    return ctx.reply('👑 Panel Owner sudah aku kirim ke chat pribadi kamu ya.');
+  } catch (e) {
+    return ctx.reply('👑 Panel Owner belum bisa aku kirim ke chat pribadi. Buka chat pribadi MAX BOT, ketik /start dulu, lalu /panel ya.');
+  }
+}
+bot.command('panel', handlePanel);
+bot.hears('👑 Panel Owner', handlePanel);
+
+bot.action(/^panel:(pricelist|setpricelist|seller|aturan|order|garansi|promo|admin)$/, async (ctx) => {
+  if (!isBotOwner(ctx)) return ctx.answerCbQuery('Panel ini khusus owner BEAST STORE.', true);
+  const action = ctx.match[1];
+  await ctx.answerCbQuery();
+  if (ctx.chat?.type !== 'private') {
+    try {
+      if (action === 'setpricelist') {
+        pricelistWaiting.set(ctx.from.id, { expiresAt: Date.now() + PRICELIST_WAIT_MS });
+        await bot.telegram.sendMessage(ctx.from.id, SETPRICELIST_HELP);
+      } else if (action === 'pricelist') {
+        await bot.telegram.sendMessage(ctx.from.id, '📋 Buka pricelist publik dengan /pricelist di chat ini ya.');
+      } else {
+        await bot.telegram.sendMessage(ctx.from.id, SELLER_TEXTS[action], { link_preview_options: { is_disabled: true } });
+      }
+      return ctx.answerCbQuery('Sudah aku kirim ke chat pribadi kamu.', true);
+    } catch (e) {
+      return ctx.answerCbQuery('Buka chat pribadi bot, ketik /start lalu /panel ya.', true);
+    }
+  }
+  if (action === 'pricelist') return sendPublicPricelist(ctx);
+  if (action === 'setpricelist') return startSetPricelist(ctx);
+  return replySeller(ctx, SELLER_TEXTS[action]);
+});
 async function ensureGroup(ctx) {
   if (!supa || !isGrup(ctx)) return;
   try {
@@ -1136,6 +1697,11 @@ bot.telegram.setMyCommands([
   { command: 'start', description: 'Mulai MAX BOT' },
   { command: 'menu', description: 'Lihat semua menu' },
   { command: 'cs', description: 'Customer service' },
+  { command: 'store', description: 'Mini Web Store BEAST STORE' },
+  { command: 'pricelist', description: 'Lihat pricelist BEAST STORE' },
+  { command: 'panel', description: 'Panel khusus owner BEAST STORE' },
+  { command: 'setpricelist', description: 'Ubah katalog (khusus owner)' },
+  { command: 'batalpricelist', description: 'Batalkan set pricelist (khusus owner)' },
   { command: 'seller', description: 'Menu Grup Seller BEAST STORE' },
   { command: 'aturan', description: 'Aturan grup seller' },
   { command: 'cara', description: 'Cara kerja reseller' },
