@@ -186,12 +186,40 @@ function parsePricelist(text) {
   };
 }
 
+const PRICELIST_CATEGORY_HEADERS = [
+  '🎬 APK STREAMING',
+  '🎨 APK EDITING',
+  '🎵 APK MUSIK',
+  '📚 APK BELAJAR',
+  '🤖 APK AI',
+  '🛠️ JASA',
+  '◆ LAINNYA',
+];
+// Mapping sama persis dengan categoryFor di Mini Store (public/mini-store.html).
+function pricelistCategoryFor(product) {
+  const name = String(product.name || '').toLowerCase();
+  if (/jasa|menu qr|link in bio|web toko|undangan|daftar harga/.test(name)) return '🛠️ JASA';
+  if (/chatgpt|gemini|claude|perplexity|\bai\b/.test(name)) return '🤖 APK AI';
+  if (/duolingo|grammarly|turnitin|belajar|kursus/.test(name)) return '📚 APK BELAJAR';
+  if (/apple music|spotify|resso|music|musik/.test(name)) return '🎵 APK MUSIK';
+  if (/canva|capcut|alight|picsart|wink|meitu|beauty|editing|lightroom|vsco|remini/.test(name)) return '🎨 APK EDITING';
+  if (/disney|neflix|netflix|prime|bstation|hbo|iqiyi|viu|loklok|wetv|vidio|youtube|youku|catchplay|drakor|streaming/.test(name)) return '🎬 APK STREAMING';
+  return '◆ LAINNYA';
+}
+
 function splitTelegramLines(lines, maxLength = 3500) {
   const chunks = [];
   let current = '';
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
     const piece = current ? `\n${line}` : line;
-    if (current && current.length + piece.length > maxLength) {
+    // Jangan tinggalkan header kategori sendirian di akhir pesan:
+    // bila header + produk pertamanya tidak muat, mulai pesan baru di header.
+    const nextLine = lines[i + 1];
+    const keepWithNext = PRICELIST_CATEGORY_HEADERS.includes(line) && nextLine
+      ? piece.length + 1 + nextLine.length
+      : piece.length;
+    if (current && current.length + keepWithNext > maxLength) {
       chunks.push(current);
       current = line;
     } else {
@@ -204,11 +232,18 @@ function splitTelegramLines(lines, maxLength = 3500) {
 
 function pricelistCatalogLines(products, heading) {
   const lines = [...heading, ''];
-  for (const product of products) {
-    lines.push(`★ ${product.name}`);
-    const variants = [...product.variants].sort((a, b) => a.price - b.price || String(a.name).localeCompare(String(b.name)));
-    for (const variant of variants) lines.push(`◆ ${variant.name} — ${fmtRp(variant.price)}`);
-    lines.push('');
+  const byCategory = new Map(PRICELIST_CATEGORY_HEADERS.map((header) => [header, []]));
+  for (const product of products) byCategory.get(pricelistCategoryFor(product)).push(product);
+  for (const header of PRICELIST_CATEGORY_HEADERS) {
+    const categoryProducts = byCategory.get(header);
+    if (!categoryProducts.length) continue;
+    lines.push(header, '');
+    for (const product of categoryProducts) {
+      lines.push(`★ ${product.name}`);
+      const variants = [...product.variants].sort((a, b) => a.price - b.price || String(a.name).localeCompare(String(b.name)));
+      for (const variant of variants) lines.push(`◆ ${variant.name} — ${fmtRp(variant.price)}`);
+      lines.push('');
+    }
   }
   return lines;
 }
