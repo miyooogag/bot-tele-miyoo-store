@@ -76,7 +76,117 @@ Bot buat main-main, seru-seruan, dan santai.
 🛠️ /tools — kompres foto, QR, ubah teks
 🎵 /mp3 — ubah voice/video jadi MP3
 💘 /jodoh nama1 nama2 — cek jodoh
-🏷️ Unique Tag — /klaim NAMA, /gacha, /daily, /collection`;
+🏷️ Unique Tag — /klaim NAMA, /gacha, /daily, /collection
+⚡ Grup Seller BEAST STORE — /seller`;
+
+const SELLER_ADMIN_WA = '081533278757';
+const SELLER_TEXTS = {
+  seller: `⚡ GRUP SELLER BEAST STORE ⚡
+◆ RESELLER APK PREMIUM ◆
+
+Grup ini khusus 2 reseller pemula yang dibimbing dari nol.
+
+Pilih info yang kamu butuhkan:
+◆ /cara — cara kerja reseller
+◆ /aturan — aturan grup seller
+◆ /order — format order ke admin
+◆ /garansi — aturan garansi & claim
+◆ /promo — caption promosi siap salin
+◆ /admin — jam operasional & chat admin
+
+Jam operasional admin: 08.00–23.00 WIB
+Order dan claim garansi chat admin WA ${SELLER_ADMIN_WA}
+${OWNER_WA_LINK}`,
+  cara: `◆ CARA KERJA RESELLER BEAST STORE ◆
+
+1. Reseller promosi sendiri.
+2. Reseller bebas menentukan harga jual sendiri.
+3. Kalau ada pembeli, reseller order ke admin dengan harga normal katalog.
+4. Selisih harga jual reseller dan harga normal katalog jadi keuntungan reseller.
+5. Tanpa stok dan tanpa biaya pendaftaran.
+6. Bahan promosi disediakan admin.
+7. Reseller bayar ke admin dulu, baru produk diproses.
+
+Grup ini hanya untuk 2 reseller pemula dan dibimbing dari nol.
+Jam operasional admin: 08.00–23.00 WIB
+Chat admin WA ${SELLER_ADMIN_WA}
+${OWNER_WA_LINK}`,
+  aturan: `⚔ ATURAN GRUP SELLER BEAST STORE ⚔
+
+1. Grup ini khusus 2 reseller pemula yang dibimbing dari nol.
+2. Reseller promosi sendiri dan bebas menentukan harga jual.
+3. Order ke admin memakai harga normal katalog; selisih harga jadi keuntungan reseller.
+4. Tanpa stok dan tanpa biaya pendaftaran. Bahan promosi disediakan admin.
+5. Bayar ke admin dulu, baru produk diproses. Tidak ada proses dulu atau utang dulu.
+6. Garansi mengikuti ketentuan masing-masing produk. Claim wajib bukti screenshot.
+7. Dilarang menjanjikan garansi di luar ketentuan produk.
+8. Dilarang mengaku sebagai admin resmi BEAST STORE.
+9. Dilarang spam, jualan produk lain, dan menyebar link tanpa izin admin.
+10. Jaga data pembeli, jangan disebar ke luar grup.
+
+Jam operasional admin: 08.00–23.00 WIB
+Order dan claim garansi chat admin WA ${SELLER_ADMIN_WA}
+${OWNER_WA_LINK}`,
+  order: `⚡ FORMAT ORDER RESELLER ⚡
+
+Kalau ada pembeli, chat admin WA ${SELLER_ADMIN_WA} dengan format ini:
+
+Halo bang, order reseller ya.
+Nama reseller:
+Produk:
+Varian:
+Jumlah:
+Nama pembeli:
+Email pembeli:
+Catatan:
+
+Harga yang dibayar ke admin adalah harga normal katalog. Selisih dari harga jual reseller jadi keuntungan reseller.
+Bayar ke admin dulu, baru produk diproses.
+
+Jam operasional: 08.00–23.00 WIB
+${OWNER_WA_LINK}`,
+  garansi: `◆ GARANSI & CLAIM ◆
+
+Garansi mengikuti ketentuan masing-masing produk. Jangan menjanjikan garansi di luar ketentuan produk.
+
+Claim garansi wajib lewat admin dengan bukti screenshot dan info ini:
+Nama reseller:
+Produk + varian:
+Tanggal beli:
+Email pembeli:
+Kendala:
+Bukti screenshot:
+
+BF only artinya garansi hanya untuk premium hilang / akun kembali gratis. BF only tidak menanggung banned, disable, limit, atau tidak bisa login.
+
+Chat admin WA ${SELLER_ADMIN_WA}
+Jam operasional: 08.00–23.00 WIB
+${OWNER_WA_LINK}`,
+  promo: `◆ CAPTION PROMOSI SIAP SALIN ◆
+
+Salin caption di bawah ini, lalu ganti bagian dalam kurung siku:
+
+⚡ APK PREMIUM READY ⚡
+Mau aplikasi premium tanpa ribet? Order di [nama toko kamu] ya.
+
+◆ Pilihan APK streaming, editing, musik, belajar, dan AI
+◆ Dibantu sampai bisa dipakai
+◆ Garansi mengikuti ketentuan masing-masing produk
+◆ Pembeli baru boleh tanya-tanya dulu
+
+Tanya produk dan harga langsung chat:
+[link chat / katalog kamu]
+
+Order diproses sesuai jam operasional admin 08.00–23.00 WIB.`,
+  admin: `◆ ADMIN BEAST STORE ◆
+
+Jam operasional: 08.00–23.00 WIB
+Order reseller dan claim garansi langsung chat admin WA ${SELLER_ADMIN_WA}
+${OWNER_WA_LINK}
+
+Di luar jam operasional, chat tetap boleh masuk dan dibalas saat admin online.`,
+};
+const replySeller = (ctx, text) => ctx.reply(text, { link_preview_options: { is_disabled: true } });
 
 const mainKeyboard = Markup.keyboard([
   ['💬 CS'],
@@ -103,6 +213,10 @@ bot.start((ctx) => { if (isAdmin(ctx)) saveOwnerId(ctx.from.id); return sendWelc
 bot.command('menu', (ctx) => replyMenu(ctx, MENU_TEXT));
 bot.command('bantuan', (ctx) => replyMenu(ctx, MENU_TEXT));
 bot.command('help', (ctx) => replyMenu(ctx, MENU_TEXT));
+// Grup Seller BEAST STORE — jawaban tetap, bekerja di grup dan private.
+for (const [command, text] of Object.entries(SELLER_TEXTS)) {
+  bot.command(command, (ctx) => replySeller(ctx, text));
+}
 
 bot.command('cs', async (ctx) => {
   const pesan = ctx.message.text.replace('/cs', '').trim();
@@ -1022,6 +1136,13 @@ bot.telegram.setMyCommands([
   { command: 'start', description: 'Mulai MAX BOT' },
   { command: 'menu', description: 'Lihat semua menu' },
   { command: 'cs', description: 'Customer service' },
+  { command: 'seller', description: 'Menu Grup Seller BEAST STORE' },
+  { command: 'aturan', description: 'Aturan grup seller' },
+  { command: 'cara', description: 'Cara kerja reseller' },
+  { command: 'order', description: 'Format order reseller ke admin' },
+  { command: 'garansi', description: 'Aturan garansi & claim' },
+  { command: 'promo', description: 'Caption promosi reseller siap salin' },
+  { command: 'admin', description: 'Jam operasional & chat admin' },
   { command: 'lagu', description: 'Cari lagu (contoh: /lagu judul)' },
   { command: 'unduh', description: 'Unduh audio dari link' },
   { command: 'anime', description: 'Cari anime (contoh: /anime One Piece)' },
