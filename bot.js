@@ -263,7 +263,8 @@ Pilih info yang kamu butuhkan:
 ◆ /order — format order ke admin
 ◆ /garansi — aturan garansi & claim
 ◆ /promo — caption promosi siap salin
-◆ /admin — jam operasional & chat admin
+◆ /admin — panggil admin (boleh tambah pesan, contoh: /admin bang ada order)
+◆ /panggiladmin — panggil admin
 
 Jam operasional admin: 08.00–23.00 WIB
 Order dan claim garansi chat admin WA ${SELLER_ADMIN_WA}
@@ -410,9 +411,115 @@ const sendMiniStore = (ctx) => {
 bot.command('store', sendMiniStore);
 bot.command('ministore', sendMiniStore);
 // Grup Seller BEAST STORE — jawaban tetap, bekerja di grup dan private.
+// /admin khusus: memanggil owner lewat DM bot, bukan sekadar info.
 for (const [command, text] of Object.entries(SELLER_TEXTS)) {
+  if (command === 'admin') continue;
   bot.command(command, (ctx) => replySeller(ctx, text));
 }
+
+// ===== PANGGIL ADMIN OTOMATIS =====
+// Seller memanggil lewat /admin, /panggiladmin, atau frasa jelas di grup.
+// Bot meneruskan panggilan ke DM owner. Owner boleh tes dari grup dan
+// akan menerima DM bertanda TES. Cooldown mencegah spam DM.
+const ADMIN_CALL_COOLDOWN_MS = 2 * 60 * 1000;
+const adminCallCooldown = new Map(); // `${chatId}:${userId}` -> timestamp DM terakhir
+// [admin-call-helpers:start]
+const isAdminCallPhrase = (text, botUsername) => {
+  const t = String(text || '').toLowerCase();
+  if (/\bpanggil(?:kan)?\s+admin\b/.test(t)) return true;
+  if (/\badmin\s+tolong\b/.test(t)) return true;
+  if (/\bbang\s+admin\b/.test(t)) return true;
+  if (botUsername && t.includes('@' + String(botUsername).toLowerCase()) && /\badmin\b/.test(t)) return true;
+  return false;
+};
+const adminCallMessageLink = (chat, messageId) => {
+  if (chat?.type === 'supergroup' && chat.username && messageId) {
+    return `https://t.me/${chat.username}/${messageId}`;
+  }
+  return '';
+};
+const formatAdminCallTime = (date = new Date()) => new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', year: 'numeric',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+}).format(date) + ' WIB';
+const buildAdminCallDm = ({ from, chat, messageId, need, isOwnerTest, now }) => {
+  const name = [from?.first_name, from?.last_name].filter(Boolean).join(' ') || from?.username || 'Seller';
+  const username = from?.username ? '@' + from.username : '(tanpa username)';
+  const isGroup = chat?.type === 'group' || chat?.type === 'supergroup';
+  const place = isGroup ? `${chat.title || 'Grup seller'} (${chat.id})` : 'Chat pribadi bot';
+  const link = adminCallMessageLink(chat, messageId);
+  const lines = [
+    isOwnerTest ? '🔔 TES — Seller memanggil admin' : '🔔 Seller memanggil admin',
+    '',
+    `Seller: ${name} ${username}`,
+    `User ID: ${from?.id ?? '-'}`,
+    `Dari: ${place}`,
+    `Waktu: ${formatAdminCallTime(now)}`,
+    '',
+    'Pesan/kebutuhan:',
+    need || '(tidak ada pesan tambahan)',
+  ];
+  if (link) lines.push('', `Link pesan: ${link}`);
+  return lines.join('\n');
+};
+// [admin-call-helpers:end]
+
+async function handleAdminCall(ctx, need) {
+  const isGroup = ctx.chat?.type === 'group' || ctx.chat?.type === 'supergroup';
+  const owner = isBotOwner(ctx);
+  const cleanNeed = String(need || '').trim().slice(0, 1000);
+
+  // Owner di private tidak perlu memanggil dirinya; arahkan ke panel.
+  if (owner && !isGroup) {
+    return ctx.reply(`👑 Kamu owner-nya beb, jadi tidak perlu panggil admin.\nBuka /panel untuk Panel Owner.\n\n${SELLER_TEXTS.admin}`, { link_preview_options: { is_disabled: true } });
+  }
+
+  const cooldownKey = `${ctx.chat.id}:${ctx.from.id}`;
+  const now = Date.now();
+  if (!owner) {
+    const last = adminCallCooldown.get(cooldownKey) || 0;
+    if (now - last < ADMIN_CALL_COOLDOWN_MS) {
+      return ctx.reply(`🔔 Admin sudah dipanggil barusan, tunggu sebentar ya.\nJam operasional admin: 08.00–23.00 WIB.\nKalau order/claim mendesak, chat WA admin ${SELLER_ADMIN_WA}\n${OWNER_WA_LINK}`, { link_preview_options: { is_disabled: true } });
+    }
+  }
+
+  const ownerId = getOwnerId();
+  if (!ownerId) {
+    return ctx.reply(`⚠️ Panggilan admin belum terkirim karena bot belum tahu chat owner.\nUntuk order/claim mendesak, chat WA admin ${SELLER_ADMIN_WA}\n${OWNER_WA_LINK}\nJam operasional: 08.00–23.00 WIB`, { link_preview_options: { is_disabled: true } });
+  }
+
+  const dmText = buildAdminCallDm({
+    from: ctx.from,
+    chat: ctx.chat,
+    messageId: ctx.message?.message_id,
+    need: cleanNeed || ctx.message?.text || '',
+    isOwnerTest: owner,
+    now: new Date(now),
+  });
+  const buttons = [];
+  if (ctx.from?.username) buttons.push([Markup.button.url('💬 Chat Seller', `https://t.me/${ctx.from.username}`)]);
+  const messageLink = adminCallMessageLink(ctx.chat, ctx.message?.message_id);
+  if (messageLink) buttons.push([Markup.button.url('🔗 Lihat Pesan di Grup', messageLink)]);
+
+  try {
+    await bot.telegram.sendMessage(ownerId, dmText, {
+      link_preview_options: { is_disabled: true },
+      ...(buttons.length ? Markup.inlineKeyboard(buttons) : {}),
+    });
+  } catch (e) {
+    console.error('panggil admin gagal DM owner:', e.message);
+    return ctx.reply(`⚠️ Panggilan admin belum terkirim ke Telegram admin.\nUntuk order/claim mendesak, chat WA admin ${SELLER_ADMIN_WA}\n${OWNER_WA_LINK}\nJam operasional: 08.00–23.00 WIB`, { link_preview_options: { is_disabled: true } });
+  }
+
+  if (!owner) adminCallCooldown.set(cooldownKey, now);
+  const sentText = owner
+    ? '🔔 TES panggilan admin terkirim ke chat pribadi kamu. Cek DM MAX BOT ya.'
+    : '🔔 Admin sudah dipanggil, tunggu sebentar ya.';
+  return ctx.reply(`${sentText}\nJam operasional admin: 08.00–23.00 WIB.\nKalau order/claim mendesak, chat WA admin ${SELLER_ADMIN_WA}\n${OWNER_WA_LINK}`, { link_preview_options: { is_disabled: true } });
+}
+const adminCallArg = (ctx) => ctx.message.text.replace(/^\/(?:admin|panggiladmin)(@\w+)?\s*/i, '').trim();
+bot.command('admin', (ctx) => handleAdminCall(ctx, adminCallArg(ctx)));
+bot.command('panggiladmin', (ctx) => handleAdminCall(ctx, adminCallArg(ctx)));
 
 bot.command('cs', async (ctx) => {
   const pesan = ctx.message.text.replace('/cs', '').trim();
@@ -944,6 +1051,11 @@ bot.on('text', async (ctx, next) => {
   if (ctx.chat.type === 'group' || ctx.chat.type === 'supergroup') {
     await groupMessage(ctx);
     if (ctx.message.text.startsWith('/')) return next();
+    // Frasa jelas untuk memanggil admin. Perintah /admin tetap jalur utama
+    // karena privacy mode bot bisa membatasi pesan grup biasa.
+    if (isAdminCallPhrase(ctx.message.text, ctx.botInfo?.username)) {
+      return handleAdminCall(ctx, ctx.message.text);
+    }
     return;
   }
   if (isAdmin(ctx)) saveOwnerId(ctx.from.id);
@@ -1708,7 +1820,8 @@ bot.telegram.setMyCommands([
   { command: 'order', description: 'Format order reseller ke admin' },
   { command: 'garansi', description: 'Aturan garansi & claim' },
   { command: 'promo', description: 'Caption promosi reseller siap salin' },
-  { command: 'admin', description: 'Jam operasional & chat admin' },
+  { command: 'admin', description: 'Panggil admin BEAST STORE' },
+  { command: 'panggiladmin', description: 'Panggil admin BEAST STORE' },
   { command: 'lagu', description: 'Cari lagu (contoh: /lagu judul)' },
   { command: 'unduh', description: 'Unduh audio dari link' },
   { command: 'anime', description: 'Cari anime (contoh: /anime One Piece)' },
