@@ -13,6 +13,7 @@ if (!process.env.TELEGRAM_BOT_TOKEN && require.main === module) {
 
 const ADMIN_WA = '081533278757';
 const BEAST_WEB_URL = 'https://beast-store-ruddy.vercel.app/';
+const DANA_QR_URL = 'https://beast-store-ruddy.vercel.app/qr-dana.png';
 const OWNER_USERNAME = String(process.env.ADMIN_TELEGRAM_USERNAME || 'Miyoooo7b').replace(/^@/, '').toLowerCase();
 const OWNER_ID = process.env.ADMIN_TELEGRAM_ID ? String(process.env.ADMIN_TELEGRAM_ID) : null;
 const MAX_SELLERS = 2;
@@ -189,7 +190,7 @@ const FOOTER = [
   'Seller order ke bang admin harga normal katalog.',
   `WA admin: ${ADMIN_WA}`,
   'Jam operasional: 08.00–23.00 WIB',
-  'Pembayaran: DANA manual setelah admin konfirmasi.',
+  'Pembayaran: bayar DANA dulu, kirim bukti, baru order diteruskan ke admin.',
   'Garansi mengikuti ketentuan masing-masing produk.',
   'Claim garansi wajib kirim screenshot kendala.',
 ].join('\n');
@@ -252,7 +253,7 @@ const TEXT = {
 const FAQ = {
   join: ['🤝 Cara gabung reseller', 'Kuota hanya 2 reseller pemula. Isi format daftar reseller di bawah pesan welcome grup, atau ketik /register di chat pribadi bot ini, lalu tunggu persetujuan bang admin. Tanpa stok, tanpa biaya pendaftaran, dibimbing dari nol.'],
   order: ['🛒 Cara order', 'Reseller terdaftar tekan tombol Buat Order di menu /seller, pilih kategori, produk, varian, dan jumlah. Bayar dulu ke admin dengan harga normal katalog, baru produk diproses.'],
-  bayar: ['💳 Pembayaran', 'Pembayaran DANA manual setelah bang admin konfirmasi. Tidak ada pembayaran otomatis di bot ini.'],
+  bayar: ['💳 Pembayaran', 'Bayar DANA dulu lewat QR yang dikirim bot, tekan Sudah Bayar, lalu kirim screenshot bukti pembayaran. Setelah bukti masuk, order diteruskan ke bang admin untuk dicek dan diproses.'],
   garansi: ['🛡️ Garansi', TEXT.garansi],
   bf: ['◆ BF only itu apa?', 'BF = backfree. Garansi BF only hanya menanggung premium hilang/akun balik gratis. Tidak menanggung banned, disable, limit, atau tidak bisa login.'],
   jam: ['🕗 Jam operasional', 'BEAST STORE buka 08.00–23.00 WIB. Di luar jam itu pesan tetap diterima dan dibalas saat jam operasional.'],
@@ -1070,11 +1071,11 @@ async function orderSummary(ctx, qty) {
     `Jumlah: ${qty}`,
     `Total: ${fmtRp(draft.total)}`,
     '',
-    'Bayar DANA manual setelah bang admin konfirmasi.',
-    'Kirim order ini ke admin?',
+    'Bayar dulu lewat DANA, kirim bukti pembayaran, baru order diteruskan ke bang admin.',
+    'Lanjut ke pembayaran?',
   ].join('\n');
   const markup = Markup.inlineKeyboard([
-    [Markup.button.callback('✅ Kirim Order', 'ord:confirm')],
+    [Markup.button.callback('💳 Lanjut Bayar', 'ord:confirm')],
     [Markup.button.callback('🔄 Ulangi', 'ord:start'), Markup.button.callback('❌ Batal', 'ord:cancel')],
   ]);
   if (ctx.callbackQuery) return safeEdit(ctx, text, markup);
@@ -1086,45 +1087,124 @@ async function confirmOrder(ctx) {
   if (!draft || !draft.qty) return ctx.answerCbQuery('Draft order kosong.', { show_alert: true });
   const code = makeOrderCode();
   const order = {
-    code, ...draft, status: 'baru',
+    code, ...draft, status: 'menunggu pembayaran', notified: false,
     userId: String(ctx.from.id), chatId: ctx.chat.id,
     userLabel: userLabel(ctx.from), at: nowWIB(),
   };
   orders.set(code, order);
   orderDrafts.delete(String(ctx.from.id));
   stats.ordersCreated++;
+  await ctx.answerCbQuery('Order dibuat, lanjut bayar ya.').catch(() => {});
+  const caption = [
+    `💳 PEMBAYARAN ORDER ${code}`, '',
+    `${order.productName} — ${order.variantName} x${order.qty}`,
+    `Total yang harus dibayar: ${fmtRp(order.total)}`,
+    '',
+    'Scan QR DANA ini, bayar sesuai total di atas.',
+    'Setelah bayar, tekan tombol Sudah Bayar lalu kirim screenshot bukti pembayarannya.',
+    'Order baru diteruskan ke bang admin setelah bukti pembayaran masuk.',
+  ].join('\n');
+  const markup = Markup.inlineKeyboard([
+    [Markup.button.callback('✅ Sudah Bayar, Kirim Bukti', `ordpay:${code}`)],
+    [Markup.button.callback('❌ Batalkan Order', `ordpaycancel:${code}`)],
+  ]);
+  try {
+    await ctx.replyWithPhoto(DANA_QR_URL, { caption, ...markup });
+  } catch (_) {
+    await ctx.reply(`${caption}\n\nQR DANA: ${DANA_QR_URL}`, markup);
+  }
+}
+
+async function startPaymentProof(ctx, code) {
+  const order = orders.get(code);
+  if (!order || order.userId !== String(ctx.from.id)) {
+    return ctx.answerCbQuery('Order tidak ditemukan.', { show_alert: true });
+  }
+  if (order.status !== 'menunggu pembayaran') {
+    return ctx.answerCbQuery(`Order ini statusnya: ${order.status}.`, { show_alert: true });
+  }
+  pendingInput.set(String(ctx.from.id), { type: 'paymentProof', data: { code } });
+  await ctx.answerCbQuery().catch(() => {});
+  return ctx.reply([
+    `Kirim screenshot bukti pembayaran order ${code} ke chat ini ya.`,
+    `Total: ${fmtRp(order.total)}`,
+    'Setelah bukti masuk, order langsung diteruskan ke bang admin.',
+  ].join('\n'));
+}
+
+async function cancelPaymentOrder(ctx, code) {
+  const order = orders.get(code);
+  if (!order || order.userId !== String(ctx.from.id)) {
+    return ctx.answerCbQuery('Order tidak ditemukan.', { show_alert: true });
+  }
+  if (order.status !== 'menunggu pembayaran') {
+    return ctx.answerCbQuery(`Order ini statusnya: ${order.status}.`, { show_alert: true });
+  }
+  order.status = 'dibatalkan';
+  const pending = pendingInput.get(String(ctx.from.id));
+  if (pending?.type === 'paymentProof' && pending.data?.code === code) {
+    pendingInput.delete(String(ctx.from.id));
+  }
+  await ctx.answerCbQuery('Order dibatalkan.').catch(() => {});
+  return ctx.reply(`Order ${code} dibatalkan.`, sellerPanelMarkup(ctx));
+}
+
+async function handlePaymentProof(ctx) {
+  const pending = pendingInput.get(String(ctx.from.id));
+  if (pending?.type !== 'paymentProof') return false;
+  const order = orders.get(pending.data?.code);
+  if (!order || order.userId !== String(ctx.from.id)) {
+    pendingInput.delete(String(ctx.from.id));
+    await ctx.reply('Order tidak ditemukan, buat order baru lewat /seller ya.');
+    return true;
+  }
+  if (order.status !== 'menunggu pembayaran') {
+    pendingInput.delete(String(ctx.from.id));
+    await ctx.reply(`Order ${order.code} statusnya: ${order.status}.`);
+    return true;
+  }
+  const photos = ctx.message.photo || [];
+  const fileId = photos[photos.length - 1]?.file_id;
+  if (!fileId) {
+    await ctx.reply('Kirim bukti pembayarannya sebagai foto/screenshot ya.');
+    return true;
+  }
+  order.status = 'bukti pembayaran terkirim';
+  order.paidAt = nowWIB();
+  pendingInput.delete(String(ctx.from.id));
   const detail = [
-    `🛒 ORDER BARU ${code}`, '',
+    `🛒 ORDER BARU ${order.code}`, '',
     `Seller: ${order.userLabel} (ID ${order.userId})`,
     `Produk: ${order.productName}`,
     `Varian: ${order.variantName}`,
     `Harga satuan: ${fmtRp(order.price)}`,
     `Jumlah: ${order.qty}`,
     `Total: ${fmtRp(order.total)}`,
-    `Waktu: ${order.at}`,
-    'Status: baru',
+    `Order dibuat: ${order.at}`,
+    `Bukti bayar masuk: ${order.paidAt}`,
+    'Status: bukti pembayaran terkirim, cek DANA lalu ambil order.',
   ].join('\n');
   const target = ownerChatId || OWNER_ID;
   let sent = false;
   if (target) {
     try {
-      await bot.telegram.sendMessage(target, detail, Markup.inlineKeyboard([[
-        Markup.button.callback('✅ Ambil Order', `ordst:${code}:take`),
-        Markup.button.callback('✔️ Selesai', `ordst:${code}:done`),
-        Markup.button.callback('❌ Batal', `ordst:${code}:cancel`),
-      ]]));
+      await bot.telegram.sendPhoto(target, fileId, {
+        caption: detail,
+        ...Markup.inlineKeyboard([[
+          Markup.button.callback('✅ Ambil Order', `ordst:${order.code}:take`),
+          Markup.button.callback('✔️ Selesai', `ordst:${order.code}:done`),
+          Markup.button.callback('❌ Batal', `ordst:${order.code}:cancel`),
+        ]]),
+      });
       sent = true;
+      order.notified = true;
     } catch (_) {}
   }
-  return safeEdit(ctx, [
-    `✅ Order ${code} dibuat.`,
-    `${order.productName} — ${order.variantName} x${order.qty}`,
-    `Total: ${fmtRp(order.total)}`,
-    '',
-    sent
-      ? 'Sudah dikirim ke bang admin. Bayar DANA setelah admin konfirmasi ya.'
-      : `DM admin belum terkirim, teruskan kode order ini ke WA bang admin ${ADMIN_WA} ya.`,
-  ].join('\n'), Markup.inlineKeyboard([[Markup.button.callback('⚡ Menu Seller', 'panel:seller')]]));
+  await ctx.reply(sent
+    ? `✅ Bukti pembayaran order ${order.code} diterima dan sudah diteruskan ke bang admin. Tunggu admin cek pembayaran dan proses produknya ya.`
+    : `Bukti pembayaran order ${order.code} diterima, tapi DM admin belum terkirim. Tolong teruskan bukti ini ke WA bang admin ${ADMIN_WA} ya.`,
+  sellerPanelMarkup(ctx));
+  return true;
 }
 
 async function decideOrder(ctx, code, action) {
@@ -1504,6 +1584,8 @@ bot.on('callback_query', async (ctx) => {
     }
     if (data.startsWith('ord:q:')) { await ctx.answerCbQuery().catch(() => {}); return orderSummary(ctx, Number(data.slice(6))); }
     if (data === 'ord:confirm') return confirmOrder(ctx);
+    if (data.startsWith('ordpaycancel:')) return cancelPaymentOrder(ctx, data.slice(13));
+    if (data.startsWith('ordpay:')) return startPaymentProof(ctx, data.slice(7));
     if (data === 'ord:cancel') {
       orderDrafts.delete(String(ctx.from.id));
       await ctx.answerCbQuery('Order dibatalkan.').catch(() => {});
@@ -1571,6 +1653,7 @@ bot.on('callback_query', async (ctx) => {
 
 // ---------- foto (setting welcome owner) ----------
 bot.on('photo', async (ctx) => {
+  if (isPrivate(ctx) && await handlePaymentProof(ctx)) return;
   const pending = pendingInput.get(String(ctx.from.id));
   if (isOwner(ctx) && isPrivate(ctx) && pending?.type === 'welcomePhoto') {
     const photos = ctx.message.photo || [];
