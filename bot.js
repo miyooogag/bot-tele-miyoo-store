@@ -1190,11 +1190,12 @@ async function handlePaymentProof(ctx) {
     try {
       await bot.telegram.sendPhoto(target, fileId, {
         caption: detail,
-        ...Markup.inlineKeyboard([[
-          Markup.button.callback('✅ Ambil Order', `ordst:${order.code}:take`),
-          Markup.button.callback('✔️ Selesai', `ordst:${order.code}:done`),
-          Markup.button.callback('❌ Batal', `ordst:${order.code}:cancel`),
-        ]]),
+        ...Markup.inlineKeyboard([
+          [Markup.button.callback('✅ Ambil Order', `ordst:${order.code}:take`),
+           Markup.button.callback('📦 Kirim Account', `ordsend:${order.code}`)],
+          [Markup.button.callback('✔️ Selesai', `ordst:${order.code}:done`),
+           Markup.button.callback('❌ Batal', `ordst:${order.code}:cancel`)],
+        ]),
       });
       sent = true;
       order.notified = true;
@@ -1222,11 +1223,91 @@ async function decideOrder(ctx, code, action) {
     `Varian: ${order.variantName} x${order.qty}`,
     `Total: ${fmtRp(order.total)}`,
     `Status: ${order.status}`,
-  ].join('\n'));
+    action === 'take' ? 'Tekan 📦 Kirim Account untuk mengirim account/produk ke seller.' : '',
+  ].filter(Boolean).join('\n'), action === 'take' ? Markup.inlineKeyboard([
+    [Markup.button.callback('📦 Kirim Account', `ordsend:${code}`)],
+    [Markup.button.callback('✔️ Selesai', `ordst:${code}:done`),
+     Markup.button.callback('❌ Batal', `ordst:${code}:cancel`)],
+  ]) : undefined);
   try {
     await bot.telegram.sendMessage(order.chatId,
       `🛒 Order ${code} statusnya sekarang: ${order.status}.\n${order.productName} — ${order.variantName} x${order.qty} (${fmtRp(order.total)})`);
   } catch (_) {}
+}
+
+
+async function startSendAccount(ctx, code) {
+  if (!isOwner(ctx)) return ctx.answerCbQuery('Khusus owner.', { show_alert: true });
+  const order = orders.get(code);
+  if (!order) return ctx.answerCbQuery('Order tidak ditemukan (mungkin bot baru restart).', { show_alert: true });
+  if (['selesai', 'dibatalkan'].includes(order.status)) {
+    return ctx.answerCbQuery(`Order ini statusnya: ${order.status}.`, { show_alert: true });
+  }
+  pendingInput.set(String(ctx.from.id), { type: 'sendAccount', data: { code } });
+  await ctx.answerCbQuery().catch(() => {});
+  return ctx.reply([
+    `📦 Kirim account untuk order ${code}`,
+    `${order.productName} — ${order.variantName} x${order.qty}`,
+    `Seller: ${order.userLabel}`,
+    '',
+    'Tempel account/produknya di chat ini ya, bang. Bisa teks email/password/link undangan, atau kirim sebagai foto.',
+    'Bot akan meneruskannya ke seller, lalu order otomatis ditandai selesai.',
+  ].join('\n'));
+}
+
+async function deliverAccount(ctx, order, content, photoFileId) {
+  const header = [
+    `📦 ORDER ${order.code} SELESAI`, '',
+    `Produk: ${order.productName}`,
+    `Varian: ${order.variantName} x${order.qty}`,
+    '',
+    'Account/produk dari BEAST STORE:',
+  ].join('\n');
+  try {
+    if (photoFileId) {
+      await bot.telegram.sendPhoto(order.chatId, photoFileId, {
+        caption: `${header}\n${content || ''}`.slice(0, 1024),
+      });
+    } else {
+      await bot.telegram.sendMessage(order.chatId, `${header}\n${content}`);
+    }
+  } catch (_) {
+    return ctx.reply(`Account order ${order.code} belum terkirim ke seller. Coba tekan 📦 Kirim Account lagi ya.`);
+  }
+  order.status = 'selesai';
+  order.deliveredAt = nowWIB();
+  stats.ordersDone++;
+  pendingInput.delete(String(ctx.from.id));
+  return ctx.reply(`✅ Account order ${order.code} sudah dikirim ke ${order.userLabel}. Order ditandai selesai.`);
+}
+
+async function handleSendAccountText(ctx, text) {
+  const pending = pendingInput.get(String(ctx.from.id));
+  if (!isOwner(ctx) || pending?.type !== 'sendAccount') return false;
+  const order = orders.get(pending.data?.code);
+  if (!order) {
+    pendingInput.delete(String(ctx.from.id));
+    await ctx.reply('Order tidak ditemukan, mungkin bot baru restart.');
+    return true;
+  }
+  await deliverAccount(ctx, order, text, null);
+  return true;
+}
+
+async function handleSendAccountPhoto(ctx) {
+  const pending = pendingInput.get(String(ctx.from.id));
+  if (!isOwner(ctx) || pending?.type !== 'sendAccount') return false;
+  const order = orders.get(pending.data?.code);
+  if (!order) {
+    pendingInput.delete(String(ctx.from.id));
+    await ctx.reply('Order tidak ditemukan, mungkin bot baru restart.');
+    return true;
+  }
+  const photos = ctx.message.photo || [];
+  const fileId = photos[photos.length - 1]?.file_id;
+  if (!fileId) return false;
+  await deliverAccount(ctx, order, ctx.message.caption || '', fileId);
+  return true;
 }
 
 // ---------- set pricelist (owner) ----------
@@ -1591,6 +1672,7 @@ bot.on('callback_query', async (ctx) => {
       await ctx.answerCbQuery('Order dibatalkan.').catch(() => {});
       return showSellerPanel(ctx, true);
     }
+    if (data.startsWith('ordsend:')) return startSendAccount(ctx, data.slice(8));
     if (data.startsWith('ordst:')) {
       const [, code, action] = data.split(':');
       return decideOrder(ctx, code, action);
@@ -1653,6 +1735,7 @@ bot.on('callback_query', async (ctx) => {
 
 // ---------- foto (setting welcome owner) ----------
 bot.on('photo', async (ctx) => {
+  if (isPrivate(ctx) && await handleSendAccountPhoto(ctx)) return;
   if (isPrivate(ctx) && await handlePaymentProof(ctx)) return;
   const pending = pendingInput.get(String(ctx.from.id));
   if (isOwner(ctx) && isPrivate(ctx) && pending?.type === 'welcomePhoto') {
@@ -1676,6 +1759,7 @@ bot.on('text', async (ctx) => {
   const pendingNow = isPrivate(ctx) ? pendingInput.get(String(ctx.from.id)) : null;
   const ownerPending = isOwner(ctx) && pendingNow
     && ['setpricelist', 'welcomeText', 'broadcast'].includes(pendingNow.type);
+  if (pendingNow?.type === 'sendAccount' && await handleSendAccountText(ctx, text)) return;
   if (pendingNow?.type === 'webOrder') return handleWebOrderInput(ctx, text);
   if (pendingNow?.type === 'webOrderConfirm') {
     return ctx.reply('Tekan tombol ✅ Kirim ke Admin, 🔁 Ulangi, atau ❌ Batal di ringkasan order webnya ya.');
